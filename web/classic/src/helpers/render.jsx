@@ -935,6 +935,7 @@ export const renderGroupOption = (item) => {
     emptyContent,
     ...rest
   } = item;
+  const shouldShowDescription = label && label !== value;
 
   const baseStyle = {
     display: 'flex',
@@ -974,9 +975,11 @@ export const renderGroupOption = (item) => {
           <Typography.Text strong type={disabled ? 'tertiary' : undefined}>
             {value}
           </Typography.Text>
-          <Typography.Text type='secondary' size='small'>
-            {label}
-          </Typography.Text>
+          {shouldShowDescription && (
+            <Typography.Text type='secondary' size='small'>
+              {label}
+            </Typography.Text>
+          )}
         </div>
         {item.ratio && renderRatio(item.ratio)}
       </div>

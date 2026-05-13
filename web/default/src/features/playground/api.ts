@@ -72,6 +72,6 @@ export async function getUserGroups(): Promise<GroupOption[]> {
     label: group,
     value: group,
     ratio: info.ratio,
-    desc: info.desc,
+    desc: info.desc || group,
   }))
 }
