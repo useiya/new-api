@@ -213,6 +213,10 @@ export type BillingSettings = {
   MinTopUp: number
   CustomCallbackAddress: string
   PayMethods: string
+  payment_visible_method_alipay_source: string
+  payment_visible_method_wxpay_source: string
+  payment_visible_method_alipay_enabled: boolean
+  payment_visible_method_wxpay_enabled: boolean
   'payment_setting.amount_options': string
   'payment_setting.amount_discount': string
   StripeApiSecret: string

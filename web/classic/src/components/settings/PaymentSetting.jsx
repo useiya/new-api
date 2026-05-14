@@ -25,6 +25,7 @@ import SettingsPaymentGatewayStripe from '../../pages/Setting/Payment/SettingsPa
 import SettingsPaymentGatewayCreem from '../../pages/Setting/Payment/SettingsPaymentGatewayCreem';
 import SettingsPaymentGatewayWaffo from '../../pages/Setting/Payment/SettingsPaymentGatewayWaffo';
 import SettingsPaymentGatewayWaffoPancake from '../../pages/Setting/Payment/SettingsPaymentGatewayWaffoPancake';
+import SettingsPaymentProviders from '../../pages/Setting/Payment/SettingsPaymentProviders';
 import { API, showError, toBoolean } from '../../helpers';
 import { useTranslation } from 'react-i18next';
 
@@ -40,6 +41,10 @@ const PaymentSetting = () => {
     TopupGroupRatio: '',
     CustomCallbackAddress: '',
     PayMethods: '',
+    payment_visible_method_alipay_source: '',
+    payment_visible_method_wxpay_source: '',
+    payment_visible_method_alipay_enabled: false,
+    payment_visible_method_wxpay_enabled: false,
     AmountOptions: '',
     AmountDiscount: '',
 
@@ -121,6 +126,8 @@ const PaymentSetting = () => {
             newInputs[item.key] = item.value;
             break;
           case 'WaffoPancakeSandbox':
+          case 'payment_visible_method_alipay_enabled':
+          case 'payment_visible_method_wxpay_enabled':
             newInputs[item.key] = toBoolean(item.value);
             break;
           default:
@@ -172,6 +179,13 @@ const PaymentSetting = () => {
             </Tabs.TabPane>
             <Tabs.TabPane tab={t('易支付设置')} itemKey='epay'>
               <SettingsPaymentGateway
+                options={inputs}
+                refresh={onRefresh}
+                hideSectionTitle
+              />
+            </Tabs.TabPane>
+            <Tabs.TabPane tab={t('支付宝/微信设置')} itemKey='payment-providers'>
+              <SettingsPaymentProviders
                 options={inputs}
                 refresh={onRefresh}
                 hideSectionTitle

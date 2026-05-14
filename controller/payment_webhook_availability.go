@@ -3,6 +3,7 @@ package controller
 import (
 	"strings"
 
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
@@ -86,7 +87,11 @@ func isWaffoPancakeWebhookEnabled() bool {
 }
 
 func isEpayTopUpEnabled() bool {
-	return isEpayWebhookConfigured() && len(operation_setting.PayMethods) > 0
+	if isEpayWebhookConfigured() &&
+		hasVisibleConfiguredTopupPayMethod(operation_setting.PayMethods) {
+		return true
+	}
+	return model.DB != nil && model.HasEnabledVisiblePaymentProvider()
 }
 
 func isEpayWebhookConfigured() bool {

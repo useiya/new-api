@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import { useState, useEffect } from 'react'
 import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -49,6 +48,23 @@ import type {
   WaffoPayMethod,
 } from '../types'
 import { CreemProductsSection } from './creem-products-section'
+
+function getEffectiveMinimumTopup(globalMin: number, methodMin?: number) {
+  return Math.max(globalMin || 0, methodMin || 0)
+}
+
+function getPaymentButtonMinimum(amount: number) {
+  return Math.max(amount, 0.01)
+}
+
+function getMinimumTopupLabel(
+  t: ReturnType<typeof useTranslation>['t'],
+  amount: number
+) {
+  return t('Minimum topup amount: {{amount}}', {
+    amount: formatCurrency(amount),
+  })
+}
 
 interface RechargeFormCardProps {
   topupInfo: TopupInfo | null
@@ -118,7 +134,7 @@ export function RechargeFormCard({
 
   const handleAmountChange = (value: string) => {
     setLocalAmount(value)
-    const numValue = parseInt(value) || 0
+    const numValue = parseFloat(value) || 0
     if (numValue >= 0) {
       onTopupAmountChange(numValue)
     }
@@ -217,6 +233,7 @@ export function RechargeFormCard({
                   </Label>
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-4'>
                     {presetAmounts.map((preset, index) => {
+                      const disabled = preset.value < minTopup
                       const discount =
                         preset.discount ||
                         topupInfo?.discount?.[preset.value] ||
@@ -232,7 +249,7 @@ export function RechargeFormCard({
                         discount,
                         usdExchangeRate
                       )
-                      return (
+                      const button = (
                         <Button
                           key={index}
                           variant='outline'
@@ -242,11 +259,12 @@ export function RechargeFormCard({
                               ? 'border-foreground bg-foreground/5'
                               : 'border-muted'
                           )}
+                          disabled={disabled}
                           onClick={() => onSelectPreset(preset)}
                         >
                           <div className='flex w-full items-center justify-between'>
                             <div className='text-base font-semibold sm:text-lg'>
-                              {formatNumber(displayValue)}
+                              {formatCurrency(displayValue)}
                             </div>
                             {hasDiscount && (
                               <div className='text-xs font-medium text-green-600'>
@@ -255,7 +273,7 @@ export function RechargeFormCard({
                             )}
                           </div>
                           <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
-                            Pay {formatCurrency(actualPrice)}
+                            实付 {formatCurrency(actualPrice)}
                             {hasDiscount && savedAmount > 0 && (
                               <span className='text-green-600'>
                                 {' '}
@@ -264,6 +282,18 @@ export function RechargeFormCard({
                             )}
                           </div>
                         </Button>
+                      )
+                      return disabled ? (
+                        <TooltipProvider key={index}>
+                          <Tooltip>
+                            <TooltipTrigger render={button}></TooltipTrigger>
+                            <TooltipContent>
+                              {getMinimumTopupLabel(t, minTopup)}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      ) : (
+                        button
                       )
                     })}
                   </div>
@@ -278,15 +308,21 @@ export function RechargeFormCard({
                   {t('Custom Amount')}
                 </Label>
                 <div className='grid grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'>
-                  <Input
-                    id='topup-amount'
-                    type='number'
-                    value={localAmount}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    min={minTopup}
-                    placeholder={`Minimum ${minTopup}`}
-                    className='h-9 text-base sm:h-10 sm:text-lg'
-                  />
+                  <div className='relative'>
+                    <span className='text-muted-foreground pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm font-medium'>
+                      $
+                    </span>
+                    <Input
+                      id='topup-amount'
+                      type='number'
+                      step='0.01'
+                      value={localAmount}
+                      onChange={(e) => handleAmountChange(e.target.value)}
+                      min={minTopup}
+                      placeholder={`Minimum $${minTopup}`}
+                      className='h-9 pl-8 text-base sm:h-10 sm:text-lg'
+                    />
+                  </div>
                   <div className='bg-muted/30 flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 lg:min-w-52'>
                     <span className='text-muted-foreground truncate text-xs'>
                       {t('Amount to pay:')}
@@ -309,8 +345,12 @@ export function RechargeFormCard({
                 {hasStandardPaymentMethods ? (
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
                     {topupInfo?.pay_methods?.map((method) => {
-                      const minTopup = method.min_topup || 0
-                      const disabled = minTopup > topupAmount
+                      const effectiveMinTopup = getEffectiveMinimumTopup(
+                        minTopup,
+                        method.min_topup
+                      )
+                      const disabled =
+                        topupAmount <= 0 || effectiveMinTopup > topupAmount
 
                       const button = (
                         <Button
@@ -339,9 +379,10 @@ export function RechargeFormCard({
                           <Tooltip>
                             <TooltipTrigger render={button}></TooltipTrigger>
                             <TooltipContent>
-                              {t('Minimum topup amount: {{amount}}', {
-                                amount: minTopup,
-                              })}
+                              {getMinimumTopupLabel(
+                                t,
+                                getPaymentButtonMinimum(effectiveMinTopup)
+                              )}
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
@@ -371,8 +412,12 @@ export function RechargeFormCard({
                     <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
                       {waffoPayMethods?.map((method, index) => {
                         const loadingKey = `waffo-${index}`
-                        const waffoMin = waffoMinTopup || 0
-                        const belowMin = waffoMin > topupAmount
+                        const waffoMin = getEffectiveMinimumTopup(
+                          minTopup,
+                          waffoMinTopup
+                        )
+                        const belowMin =
+                          topupAmount <= 0 || waffoMin > topupAmount
 
                         const button = (
                           <Button
@@ -402,9 +447,10 @@ export function RechargeFormCard({
                             <Tooltip>
                               <TooltipTrigger render={button}></TooltipTrigger>
                               <TooltipContent>
-                                {t('Minimum topup amount: {{amount}}', {
-                                  amount: waffoMin,
-                                })}
+                                {getMinimumTopupLabel(
+                                  t,
+                                  getPaymentButtonMinimum(waffoMin)
+                                )}
                               </TooltipContent>
                             </Tooltip>
                           </TooltipProvider>

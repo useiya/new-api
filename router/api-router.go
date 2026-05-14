@@ -72,6 +72,7 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.GET("/logout", controller.Logout)
 			userRoute.POST("/epay/notify", controller.EpayNotify)
 			userRoute.GET("/epay/notify", controller.EpayNotify)
+			userRoute.POST("/alipay/notify", controller.AlipayNotify)
 			userRoute.GET("/groups", controller.GetUserGroups)
 
 			selfRoute := userRoute.Group("/")
@@ -185,6 +186,15 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.DELETE("/channel_affinity_cache", controller.ClearChannelAffinityCache)
 			optionRoute.POST("/rest_model_ratio", controller.ResetModelRatio)
 			optionRoute.POST("/migrate_console_setting", controller.MigrateConsoleSetting) // 用于迁移检测的旧键，下个版本会删除
+		}
+
+		paymentProviderRoute := apiRouter.Group("/payment/providers")
+		paymentProviderRoute.Use(middleware.RootAuth())
+		{
+			paymentProviderRoute.GET("/", controller.ListPaymentProviders)
+			paymentProviderRoute.POST("/", controller.CreatePaymentProvider)
+			paymentProviderRoute.PUT("/:id", controller.UpdatePaymentProvider)
+			paymentProviderRoute.DELETE("/:id", controller.DeletePaymentProvider)
 		}
 
 		// Custom OAuth provider management (root only)

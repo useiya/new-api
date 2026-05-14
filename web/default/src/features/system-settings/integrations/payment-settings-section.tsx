@@ -33,6 +33,14 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
@@ -42,6 +50,7 @@ import { AmountDiscountVisualEditor } from './amount-discount-visual-editor'
 import { AmountOptionsVisualEditor } from './amount-options-visual-editor'
 import { CreemProductsVisualEditor } from './creem-products-visual-editor'
 import { PaymentMethodsVisualEditor } from './payment-methods-visual-editor'
+import { PaymentProviderInstancesSection } from './payment-provider-instances-section'
 import {
   formatJsonForEditor,
   getJsonError,
@@ -81,6 +90,10 @@ const paymentSchema = z.object({
       })
     }
   }),
+  payment_visible_method_alipay_source: z.string(),
+  payment_visible_method_wxpay_source: z.string(),
+  payment_visible_method_alipay_enabled: z.boolean(),
+  payment_visible_method_wxpay_enabled: z.boolean(),
   AmountOptions: z.string().superRefine((value, ctx) => {
     const error = getJsonError(value, (parsed) => Array.isArray(parsed))
     if (error) {
@@ -130,6 +143,18 @@ type PaymentSettingsSectionProps = {
   waffoDefaultValues: WaffoSettingsValues
   waffoPancakeDefaultValues: WaffoPancakeSettingsValues
 }
+
+const ALIPAY_SOURCE_OPTIONS = [
+  { value: '', label: 'Not configured' },
+  { value: 'official_alipay', label: 'Official Alipay' },
+  { value: 'easypay_alipay', label: 'EasyPay Alipay' },
+]
+
+const WXPAY_SOURCE_OPTIONS = [
+  { value: '', label: 'Not configured' },
+  { value: 'official_wxpay', label: 'Official WeChat Pay' },
+  { value: 'easypay_wxpay', label: 'EasyPay WeChat Pay' },
+]
 
 export function PaymentSettingsSection({
   defaultValues,
@@ -182,6 +207,14 @@ export function PaymentSettingsSection({
       Price: values.Price as number,
       MinTopUp: values.MinTopUp as number,
       PayMethods: values.PayMethods.trim(),
+      payment_visible_method_alipay_source:
+        values.payment_visible_method_alipay_source.trim(),
+      payment_visible_method_wxpay_source:
+        values.payment_visible_method_wxpay_source.trim(),
+      payment_visible_method_alipay_enabled:
+        values.payment_visible_method_alipay_enabled as boolean,
+      payment_visible_method_wxpay_enabled:
+        values.payment_visible_method_wxpay_enabled as boolean,
       AmountOptions: values.AmountOptions.trim(),
       AmountDiscount: values.AmountDiscount.trim(),
     }
@@ -190,11 +223,20 @@ export function PaymentSettingsSection({
       Price: initialRef.current.Price,
       MinTopUp: initialRef.current.MinTopUp,
       PayMethods: initialRef.current.PayMethods.trim(),
+      payment_visible_method_alipay_source:
+        initialRef.current.payment_visible_method_alipay_source.trim(),
+      payment_visible_method_wxpay_source:
+        initialRef.current.payment_visible_method_wxpay_source.trim(),
+      payment_visible_method_alipay_enabled:
+        initialRef.current.payment_visible_method_alipay_enabled,
+      payment_visible_method_wxpay_enabled:
+        initialRef.current.payment_visible_method_wxpay_enabled,
       AmountOptions: initialRef.current.AmountOptions.trim(),
       AmountDiscount: initialRef.current.AmountDiscount.trim(),
     }
 
-    const updates: Array<{ key: string; value: string | number }> = []
+    const updates: Array<{ key: string; value: string | number | boolean }> =
+      []
 
     if (sanitized.Price !== initial.Price) {
       updates.push({ key: 'Price', value: sanitized.Price })
@@ -209,6 +251,46 @@ export function PaymentSettingsSection({
       normalizeJsonForComparison(initial.PayMethods)
     ) {
       updates.push({ key: 'PayMethods', value: sanitized.PayMethods })
+    }
+
+    if (
+      sanitized.payment_visible_method_alipay_source !==
+      initial.payment_visible_method_alipay_source
+    ) {
+      updates.push({
+        key: 'payment_visible_method_alipay_source',
+        value: sanitized.payment_visible_method_alipay_source,
+      })
+    }
+
+    if (
+      sanitized.payment_visible_method_wxpay_source !==
+      initial.payment_visible_method_wxpay_source
+    ) {
+      updates.push({
+        key: 'payment_visible_method_wxpay_source',
+        value: sanitized.payment_visible_method_wxpay_source,
+      })
+    }
+
+    if (
+      sanitized.payment_visible_method_alipay_enabled !==
+      initial.payment_visible_method_alipay_enabled
+    ) {
+      updates.push({
+        key: 'payment_visible_method_alipay_enabled',
+        value: sanitized.payment_visible_method_alipay_enabled,
+      })
+    }
+
+    if (
+      sanitized.payment_visible_method_wxpay_enabled !==
+      initial.payment_visible_method_wxpay_enabled
+    ) {
+      updates.push({
+        key: 'payment_visible_method_wxpay_enabled',
+        value: sanitized.payment_visible_method_wxpay_enabled,
+      })
     }
 
     if (
@@ -424,6 +506,14 @@ export function PaymentSettingsSection({
       MinTopUp: values.MinTopUp,
       CustomCallbackAddress: removeTrailingSlash(values.CustomCallbackAddress),
       PayMethods: values.PayMethods.trim(),
+      payment_visible_method_alipay_source:
+        values.payment_visible_method_alipay_source.trim(),
+      payment_visible_method_wxpay_source:
+        values.payment_visible_method_wxpay_source.trim(),
+      payment_visible_method_alipay_enabled:
+        values.payment_visible_method_alipay_enabled,
+      payment_visible_method_wxpay_enabled:
+        values.payment_visible_method_wxpay_enabled,
       AmountOptions: values.AmountOptions.trim(),
       AmountDiscount: values.AmountDiscount.trim(),
       StripeApiSecret: values.StripeApiSecret.trim(),
@@ -444,6 +534,14 @@ export function PaymentSettingsSection({
         initialRef.current.CustomCallbackAddress
       ),
       PayMethods: initialRef.current.PayMethods.trim(),
+      payment_visible_method_alipay_source:
+        initialRef.current.payment_visible_method_alipay_source.trim(),
+      payment_visible_method_wxpay_source:
+        initialRef.current.payment_visible_method_wxpay_source.trim(),
+      payment_visible_method_alipay_enabled:
+        initialRef.current.payment_visible_method_alipay_enabled,
+      payment_visible_method_wxpay_enabled:
+        initialRef.current.payment_visible_method_wxpay_enabled,
       AmountOptions: initialRef.current.AmountOptions.trim(),
       AmountDiscount: initialRef.current.AmountDiscount.trim(),
       StripeApiSecret: initialRef.current.StripeApiSecret.trim(),
@@ -489,6 +587,46 @@ export function PaymentSettingsSection({
       normalizeJsonForComparison(initial.PayMethods)
     ) {
       updates.push({ key: 'PayMethods', value: sanitized.PayMethods })
+    }
+
+    if (
+      sanitized.payment_visible_method_alipay_source !==
+      initial.payment_visible_method_alipay_source
+    ) {
+      updates.push({
+        key: 'payment_visible_method_alipay_source',
+        value: sanitized.payment_visible_method_alipay_source,
+      })
+    }
+
+    if (
+      sanitized.payment_visible_method_wxpay_source !==
+      initial.payment_visible_method_wxpay_source
+    ) {
+      updates.push({
+        key: 'payment_visible_method_wxpay_source',
+        value: sanitized.payment_visible_method_wxpay_source,
+      })
+    }
+
+    if (
+      sanitized.payment_visible_method_alipay_enabled !==
+      initial.payment_visible_method_alipay_enabled
+    ) {
+      updates.push({
+        key: 'payment_visible_method_alipay_enabled',
+        value: sanitized.payment_visible_method_alipay_enabled,
+      })
+    }
+
+    if (
+      sanitized.payment_visible_method_wxpay_enabled !==
+      initial.payment_visible_method_wxpay_enabled
+    ) {
+      updates.push({
+        key: 'payment_visible_method_wxpay_enabled',
+        value: sanitized.payment_visible_method_wxpay_enabled,
+      })
     }
 
     if (
@@ -690,6 +828,106 @@ export function PaymentSettingsSection({
             <div className='grid gap-6 md:grid-cols-2 md:items-start'>
               <FormField
                 control={form.control}
+                name='payment_visible_method_alipay_source'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Alipay source')}</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue
+                            placeholder={t('Select Alipay source')}
+                          />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {ALIPAY_SOURCE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {t(option.label)}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {t('Route the Alipay button to official or EasyPay')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='payment_visible_method_wxpay_source'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('WeChat Pay source')}</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue
+                            placeholder={t('Select WeChat Pay source')}
+                          />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {WXPAY_SOURCE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {t(option.label)}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {t('Route the WeChat Pay button to official or EasyPay')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div className='grid gap-6 md:grid-cols-2 md:items-start'>
+              <FormField
+                control={form.control}
+                name='payment_visible_method_alipay_enabled'
+                render={({ field }) => (
+                  <FormItem className='flex items-center justify-between rounded-lg border p-3'>
+                    <FormLabel>{t('Enable Alipay button')}</FormLabel>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='payment_visible_method_wxpay_enabled'
+                render={({ field }) => (
+                  <FormItem className='flex items-center justify-between rounded-lg border p-3'>
+                    <FormLabel>{t('Enable WeChat Pay button')}</FormLabel>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div className='grid gap-6 md:grid-cols-2 md:items-start'>
+              <FormField
+                control={form.control}
                 name='AmountOptions'
                 render={({ field }) => (
                   <FormItem>
@@ -811,6 +1049,10 @@ export function PaymentSettingsSection({
                 : t('Save general settings')}
             </Button>
           </div>
+
+          <Separator />
+
+          <PaymentProviderInstancesSection />
 
           <Separator />
 
