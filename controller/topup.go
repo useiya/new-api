@@ -74,15 +74,15 @@ func getLegacyEpayClient() *epay.Client {
 	return newEpayClient(operation_setting.EpayId, operation_setting.EpayKey, operation_setting.PayAddress)
 }
 
-func getEpayClientForPaymentMethod(method string) (*epay.Client, string) {
+func getEpayClientForPaymentMethod(method string) (*epay.Client, string, *model.PaymentProviderInstance) {
 	provider, err := model.ResolveVisiblePaymentProvider(method)
 	if err != nil {
-		return getLegacyEpayClient(), model.PaymentProviderEpay
+		return getLegacyEpayClient(), model.PaymentProviderEpay, nil
 	}
 	if provider.ProviderKey != model.PaymentProviderEpay {
-		return nil, provider.ProviderKey
+		return nil, provider.ProviderKey, nil
 	}
-	return getEpayClientFromProvider(provider), provider.ProviderKey
+	return getEpayClientFromProvider(provider), provider.ProviderKey, provider
 }
 
 func getEpayClientFromProvider(provider *model.PaymentProviderInstance) *epay.Client {
@@ -221,7 +221,7 @@ func RequestEpay(c *gin.Context) {
 	}
 	tradeNo := fmt.Sprintf("%s%d", common.GetRandomString(6), time.Now().Unix())
 	tradeNo = fmt.Sprintf("USR%dNO%s", id, tradeNo)
-	client, paymentProvider := getEpayClientForPaymentMethod(req.PaymentMethod)
+	client, paymentProvider, providerInstance := getEpayClientForPaymentMethod(req.PaymentMethod)
 	if client == nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "当前管理员未配置支付信息"})
 		return
@@ -256,13 +256,16 @@ func RequestEpay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
+	if providerInstance != nil {
+		topUp.ProviderId = providerInstance.Id
+	}
 	err = topUp.Insert()
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("易支付 创建充值订单失败 user_id=%d trade_no=%s payment_method=%s amount=%s error=%q", id, tradeNo, req.PaymentMethod, formatTopupAmount(req.Amount), err.Error()))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建订单失败"})
 		return
 	}
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("易支付 充值订单创建成功 user_id=%d trade_no=%s payment_method=%s amount=%s money=%.2f uri=%q params=%q", id, tradeNo, req.PaymentMethod, formatTopupAmount(req.Amount), payMoney, uri, common.GetJsonString(params)))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("易支付 充值订单创建成功 user_id=%d trade_no=%s provider_id=%d payment_method=%s amount=%s money=%.2f uri=%q params=%q", id, tradeNo, topUp.ProviderId, req.PaymentMethod, formatTopupAmount(req.Amount), payMoney, uri, common.GetJsonString(params)))
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": params, "url": uri})
 }
 
@@ -342,13 +345,16 @@ func EpayNotify(c *gin.Context) {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
 	}
-	client := GetEpayClient()
+
+	tradeNo := params["out_trade_no"]
+	if tradeNo == "" {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 webhook 缺少 out_trade_no path=%q client_ip=%s", c.Request.RequestURI, c.ClientIP()))
+		writeEpayWebhookResponse(c, "fail")
+		return
+	}
+	client, providerInstance := resolveEpayClientForTradeNo(c, tradeNo)
 	if client == nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("易支付 client 未初始化 path=%q client_ip=%s", c.Request.RequestURI, c.ClientIP()))
-		_, err := c.Writer.Write([]byte("fail"))
-		if err != nil {
-			logger.LogError(c.Request.Context(), fmt.Sprintf("易支付 webhook 响应写入失败 path=%q client_ip=%s error=%q", c.Request.RequestURI, c.ClientIP(), err.Error()))
-		}
+		writeEpayWebhookResponse(c, "fail")
 		return
 	}
 	verifyInfo, err := client.Verify(params)
@@ -378,6 +384,10 @@ func EpayNotify(c *gin.Context) {
 
 	LockOrder(verifyInfo.ServiceTradeNo)
 	defer UnlockOrder(verifyInfo.ServiceTradeNo)
+	if !ensureEpayTopUpProviderOwnership(c, verifyInfo.ServiceTradeNo, providerInstance) {
+		writeEpayWebhookResponse(c, "fail")
+		return
+	}
 	result, err := model.CompleteTopUpPayment(verifyInfo.ServiceTradeNo, model.PaymentProviderEpay, verifyInfo.Type, paidMoney)
 	if err != nil {
 		logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 完成充值失败 trade_no=%s callback_type=%s money=%s client_ip=%s error=%q verify_info=%q", verifyInfo.ServiceTradeNo, verifyInfo.Type, verifyInfo.Money, c.ClientIP(), err.Error(), common.GetJsonString(verifyInfo)))
@@ -393,6 +403,53 @@ func EpayNotify(c *gin.Context) {
 		}
 	}
 	writeEpayWebhookResponse(c, "success")
+}
+
+func resolveEpayClientForTradeNo(c *gin.Context, tradeNo string) (*epay.Client, *model.PaymentProviderInstance) {
+	topUp := model.GetTopUpByTradeNo(tradeNo)
+	if topUp == nil {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 webhook 未找到订单 trade_no=%s client_ip=%s", tradeNo, c.ClientIP()))
+		return nil, nil
+	}
+	if topUp.PaymentProvider != model.PaymentProviderEpay {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 webhook 订单 provider 不匹配 trade_no=%s payment_provider=%s client_ip=%s", tradeNo, topUp.PaymentProvider, c.ClientIP()))
+		return nil, nil
+	}
+	if topUp.ProviderId != 0 {
+		provider, err := model.GetPaymentProviderInstanceByID(topUp.ProviderId)
+		if err != nil || provider == nil {
+			logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 webhook provider 实例缺失 trade_no=%s provider_id=%d client_ip=%s", tradeNo, topUp.ProviderId, c.ClientIP()))
+			return nil, nil
+		}
+		client := getEpayClientFromProvider(provider)
+		if client == nil {
+			logger.LogError(c.Request.Context(), fmt.Sprintf("易支付 webhook 加载 provider 客户端失败 trade_no=%s provider_id=%d client_ip=%s", tradeNo, topUp.ProviderId, c.ClientIP()))
+			return nil, nil
+		}
+		return client, provider
+	}
+	client := GetEpayClient()
+	if client == nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("易支付 webhook 客户端未初始化 trade_no=%s client_ip=%s", tradeNo, c.ClientIP()))
+		return nil, nil
+	}
+	return client, nil
+}
+
+func ensureEpayTopUpProviderOwnership(c *gin.Context, tradeNo string, provider *model.PaymentProviderInstance) bool {
+	if provider == nil {
+		return true
+	}
+	topUp := model.GetTopUpByTradeNo(tradeNo)
+	if topUp == nil {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 webhook 订单查找失败 trade_no=%s client_ip=%s", tradeNo, c.ClientIP()))
+		return false
+	}
+	if topUp.ProviderId != 0 && topUp.ProviderId != provider.Id {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("易支付 webhook provider 归属不匹配 trade_no=%s expected_provider_id=%d actual_provider_id=%d client_ip=%s", tradeNo, topUp.ProviderId, provider.Id, c.ClientIP()))
+		return false
+	}
+	return true
 }
 
 func writeEpayWebhookResponse(c *gin.Context, body string) {

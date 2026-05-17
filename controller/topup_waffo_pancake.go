@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,8 +31,8 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 		return
 	}
 
-	if req.Amount < int64(setting.WaffoPancakeMinTopUp) {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", setting.WaffoPancakeMinTopUp)})
+	if req.Amount < int64(getWaffoPancakeMinTopup()) {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", getWaffoPancakeMinTopup())})
 		return
 	}
 
@@ -49,6 +50,12 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": fmt.Sprintf("%.2f", payMoney)})
+}
+
+// getWaffoPancakeMinTopup returns the minimum top-up amount in the unit that
+// matches the current display mode, mirroring Stripe/Epay min-topup scaling.
+func getWaffoPancakeMinTopup() int {
+	return common.ScaleQuotaForDisplayMode(setting.WaffoPancakeMinTopUp)
 }
 
 func getWaffoPancakePayMoney(amount int64, group string) float64 {
@@ -133,8 +140,8 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
-	if req.Amount < int64(setting.WaffoPancakeMinTopUp) {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", setting.WaffoPancakeMinTopUp)})
+	if req.Amount < int64(getWaffoPancakeMinTopup()) {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", getWaffoPancakeMinTopup())})
 		return
 	}
 
@@ -249,12 +256,15 @@ func WaffoPancakeWebhook(c *gin.Context) {
 	LockOrder(tradeNo)
 	defer UnlockOrder(tradeNo)
 
-	if err := model.RechargeWaffoPancake(tradeNo); err != nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值处理失败 trade_no=%s event_id=%s order_id=%s client_ip=%s error=%q", tradeNo, event.ID, event.Data.OrderID, c.ClientIP(), err.Error()))
+	paidMoney, _ := strconv.ParseFloat(string(event.Data.Amount), 64)
+	paidCurrency := event.Data.Currency
+
+	if err := model.RechargeWaffoPancake(tradeNo, paidMoney, paidCurrency); err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值处理失败 trade_no=%s event_id=%s order_id=%s paid_money=%.2f paid_currency=%s client_ip=%s error=%q", tradeNo, event.ID, event.Data.OrderID, paidMoney, paidCurrency, c.ClientIP(), err.Error()))
 		c.String(http.StatusInternalServerError, "retry")
 		return
 	}
 
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值成功 trade_no=%s event_id=%s order_id=%s client_ip=%s", tradeNo, event.ID, event.Data.OrderID, c.ClientIP()))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 充值成功 trade_no=%s event_id=%s order_id=%s paid_money=%.2f paid_currency=%s client_ip=%s", tradeNo, event.ID, event.Data.OrderID, paidMoney, paidCurrency, c.ClientIP()))
 	c.String(http.StatusOK, "OK")
 }

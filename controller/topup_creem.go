@@ -35,11 +35,7 @@ func generateCreemSignature(payload string, secret string) string {
 // 验证Creem webhook签名
 func verifyCreemSignature(payload string, signature string, secret string) bool {
 	if secret == "" {
-		logger.LogWarn(context.Background(), fmt.Sprintf("Creem webhook secret 未配置 test_mode=%t signature=%q body=%q", setting.CreemTestMode, signature, payload))
-		if setting.CreemTestMode {
-			logger.LogInfo(context.Background(), fmt.Sprintf("Creem webhook 验签已跳过 reason=test_mode signature=%q body=%q", signature, payload))
-			return true
-		}
+		logger.LogWarn(context.Background(), fmt.Sprintf("Creem webhook secret 未配置，验签拒绝 test_mode=%t signature=%q body=%q", setting.CreemTestMode, signature, payload))
 		return false
 	}
 
@@ -335,7 +331,7 @@ func handleCheckoutCompleted(c *gin.Context, event *CreemWebhookEvent) {
 		return
 	}
 
-	// 处理充值，传入客户邮箱和姓名信息
+	// 处理充值，传入客户邮箱、姓名以及实际支付金额信息
 	customerEmail := event.Object.Customer.Email
 	customerName := event.Object.Customer.Name
 
@@ -347,14 +343,18 @@ func handleCheckoutCompleted(c *gin.Context, event *CreemWebhookEvent) {
 		logger.LogWarn(c.Request.Context(), fmt.Sprintf("Creem 回调客户姓名为空 trade_no=%s creem_order_id=%s", referenceId, event.Object.Order.Id))
 	}
 
-	err := model.RechargeCreem(referenceId, customerEmail, customerName, c.ClientIP())
+	// AmountPaid 单位为最小货币单位（cents），需要除以 100 转为完整货币单位
+	paidMoney := float64(event.Object.Order.AmountPaid) / 100.0
+	paidCurrency := event.Object.Order.Currency
+
+	err := model.RechargeCreem(referenceId, customerEmail, customerName, c.ClientIP(), paidMoney, paidCurrency)
 	if err != nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("Creem 充值处理失败 trade_no=%s creem_order_id=%s client_ip=%s error=%q", referenceId, event.Object.Order.Id, c.ClientIP(), err.Error()))
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Creem 充值处理失败 trade_no=%s creem_order_id=%s client_ip=%s paid_money=%.2f paid_currency=%s error=%q", referenceId, event.Object.Order.Id, c.ClientIP(), paidMoney, paidCurrency, err.Error()))
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Creem 充值成功 trade_no=%s creem_order_id=%s quota=%.0f money=%.2f client_ip=%s", referenceId, event.Object.Order.Id, topUp.Amount, topUp.Money, c.ClientIP()))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Creem 充值成功 trade_no=%s creem_order_id=%s quota=%.0f paid_money=%.2f paid_currency=%s client_ip=%s", referenceId, event.Object.Order.Id, topUp.Amount, paidMoney, paidCurrency, c.ClientIP()))
 	c.Status(http.StatusOK)
 }
 

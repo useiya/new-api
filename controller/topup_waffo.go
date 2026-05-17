@@ -60,6 +60,13 @@ func getWaffoCurrency() string {
 	return "USD"
 }
 
+// getWaffoMinTopup returns the minimum Waffo top-up amount in the unit that
+// matches the current display mode (raw USD for USD/CNY/Custom, tokens for
+// TOKENS), mirroring how Stripe/Epay min-topups are scaled.
+func getWaffoMinTopup() int {
+	return common.ScaleQuotaForDisplayMode(setting.WaffoMinTopUp)
+}
+
 // zeroDecimalCurrencies 零小数位币种，金额不能带小数点
 var zeroDecimalCurrencies = map[string]bool{
 	"IDR": true, "JPY": true, "KRW": true, "VND": true,
@@ -107,7 +114,7 @@ func RequestWaffoAmount(c *gin.Context) {
 		return
 	}
 
-	waffoMinTopup := int64(setting.WaffoMinTopUp)
+	waffoMinTopup := int64(getWaffoMinTopup())
 	if req.Amount < waffoMinTopup {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", waffoMinTopup)})
 		return
@@ -141,7 +148,7 @@ func RequestWaffoPay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
-	waffoMinTopup := int64(setting.WaffoMinTopUp)
+	waffoMinTopup := int64(getWaffoMinTopup())
 	if req.Amount < waffoMinTopup {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", waffoMinTopup)})
 		return
@@ -395,13 +402,16 @@ func handleWaffoPayment(c *gin.Context, wh *core.WebhookHandler, result *core.Pa
 	LockOrder(merchantOrderId)
 	defer UnlockOrder(merchantOrderId)
 
-	if err := model.RechargeWaffo(merchantOrderId, c.ClientIP()); err != nil {
-		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo 充值处理失败 trade_no=%s client_ip=%s error=%q", merchantOrderId, c.ClientIP(), err.Error()))
+	paidMoney, _ := strconv.ParseFloat(result.OrderAmount, 64)
+	paidCurrency := result.OrderCurrency
+
+	if err := model.RechargeWaffo(merchantOrderId, c.ClientIP(), paidMoney, paidCurrency); err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Waffo 充值处理失败 trade_no=%s paid_money=%.2f paid_currency=%s client_ip=%s error=%q", merchantOrderId, paidMoney, paidCurrency, c.ClientIP(), err.Error()))
 		sendWaffoWebhookResponse(c, wh, false, err.Error())
 		return
 	}
 
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo 充值成功 trade_no=%s client_ip=%s", merchantOrderId, c.ClientIP()))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo 充值成功 trade_no=%s paid_money=%.2f paid_currency=%s client_ip=%s", merchantOrderId, paidMoney, paidCurrency, c.ClientIP()))
 	sendWaffoWebhookResponse(c, wh, true, "")
 }
 

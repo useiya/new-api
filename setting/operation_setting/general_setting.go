@@ -1,6 +1,9 @@
 package operation_setting
 
-import "github.com/QuantumNous/new-api/setting/config"
+import (
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/config"
+)
 
 // 额度展示类型
 const (
@@ -35,6 +38,10 @@ var generalSetting = GeneralSetting{
 func init() {
 	// 注册到全局配置管理器
 	config.GlobalConfig.Register("general_setting", &generalSetting)
+	// 让 common 包能在不引入本包的前提下读取当前展示类型，避免循环依赖。
+	common.RegisterQuotaDisplayTypeGetter(func() string {
+		return generalSetting.QuotaDisplayType
+	})
 }
 
 func GetGeneralSetting() *GeneralSetting {

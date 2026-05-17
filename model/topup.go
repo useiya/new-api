@@ -189,13 +189,14 @@ func samePaymentMoney(expected float64, actual float64) bool {
 	return decimal.NewFromFloat(expected).Round(2).Equal(decimal.NewFromFloat(actual).Round(2))
 }
 
-func Recharge(referenceId string, customerId string, callerIp string) (err error) {
+func Recharge(referenceId string, customerId string, callerIp string, paidMoney float64, paidCurrency string) (err error) {
 	if referenceId == "" {
 		return errors.New("未提供支付单号")
 	}
 
 	var quota float64
 	topUp := &TopUp{}
+	var idempotent bool
 
 	refCol := "`trade_no`"
 	if common.UsingPostgreSQL {
@@ -212,8 +213,17 @@ func Recharge(referenceId string, customerId string, callerIp string) (err error
 			return ErrPaymentMethodMismatch
 		}
 
+		if topUp.Status == common.TopUpStatusSuccess {
+			idempotent = true
+			return nil
+		}
+
 		if topUp.Status != common.TopUpStatusPending {
 			return errors.New("充值订单状态错误")
+		}
+
+		if paidMoney > 0 && !samePaymentMoney(topUp.Money, paidMoney) {
+			return ErrTopUpAmountMismatch
 		}
 
 		topUp.CompleteTime = common.GetTimestamp()
@@ -234,10 +244,17 @@ func Recharge(referenceId string, customerId string, callerIp string) (err error
 
 	if err != nil {
 		common.SysError("topup failed: " + err.Error())
+		if errors.Is(err, ErrTopUpAmountMismatch) {
+			return err
+		}
 		return errors.New("充值失败，请稍后重试")
 	}
 
-	RecordTopupLog(topUp.UserId, fmt.Sprintf("使用在线充值成功，充值金额: %v，支付金额：%.2f", logger.FormatQuota(int(quota)), topUp.Amount), callerIp, topUp.PaymentMethod, PaymentMethodStripe)
+	if idempotent {
+		return nil
+	}
+
+	RecordTopupLog(topUp.UserId, fmt.Sprintf("使用在线充值成功，充值金额: %v，支付金额：%.2f %s", logger.FormatQuota(int(quota)), paidMoney, paidCurrency), callerIp, topUp.PaymentMethod, PaymentMethodStripe)
 
 	return nil
 }
@@ -472,13 +489,14 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	RecordTopupLog(userId, fmt.Sprintf("管理员补单成功，充值金额: %v，支付金额：%f", logger.FormatQuota(quotaToAdd), payMoney), callerIp, paymentMethod, "admin")
 	return nil
 }
-func RechargeCreem(referenceId string, customerEmail string, customerName string, callerIp string) (err error) {
+func RechargeCreem(referenceId string, customerEmail string, customerName string, callerIp string, paidMoney float64, paidCurrency string) (err error) {
 	if referenceId == "" {
 		return errors.New("未提供支付单号")
 	}
 
 	var quota int64
 	topUp := &TopUp{}
+	var idempotent bool
 
 	refCol := "`trade_no`"
 	if common.UsingPostgreSQL {
@@ -495,8 +513,17 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 			return ErrPaymentMethodMismatch
 		}
 
+		if topUp.Status == common.TopUpStatusSuccess {
+			idempotent = true
+			return nil
+		}
+
 		if topUp.Status != common.TopUpStatusPending {
 			return errors.New("充值订单状态错误")
+		}
+
+		if paidMoney > 0 && !samePaymentMoney(topUp.Money, paidMoney) {
+			return ErrTopUpAmountMismatch
 		}
 
 		topUp.CompleteTime = common.GetTimestamp()
@@ -539,15 +566,22 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 
 	if err != nil {
 		common.SysError("creem topup failed: " + err.Error())
+		if errors.Is(err, ErrTopUpAmountMismatch) {
+			return err
+		}
 		return errors.New("充值失败，请稍后重试")
 	}
 
-	RecordTopupLog(topUp.UserId, fmt.Sprintf("使用Creem充值成功，充值额度: %v，支付金额：%.2f", quota, topUp.Money), callerIp, topUp.PaymentMethod, PaymentMethodCreem)
+	if idempotent {
+		return nil
+	}
+
+	RecordTopupLog(topUp.UserId, fmt.Sprintf("使用Creem充值成功，充值额度: %v，支付金额：%.2f %s", quota, paidMoney, paidCurrency), callerIp, topUp.PaymentMethod, PaymentMethodCreem)
 
 	return nil
 }
 
-func RechargeWaffo(tradeNo string, callerIp string) (err error) {
+func RechargeWaffo(tradeNo string, callerIp string, paidMoney float64, paidCurrency string) (err error) {
 	if tradeNo == "" {
 		return errors.New("未提供支付单号")
 	}
@@ -578,6 +612,10 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
+		if paidMoney > 0 && !samePaymentMoney(topUp.Money, paidMoney) {
+			return ErrTopUpAmountMismatch
+		}
+
 		dAmount := decimal.NewFromFloat(topUp.Amount)
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		quotaToAdd = int(dAmount.Mul(dQuotaPerUnit).IntPart())
@@ -600,17 +638,20 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 
 	if err != nil {
 		common.SysError("waffo topup failed: " + err.Error())
+		if errors.Is(err, ErrTopUpAmountMismatch) {
+			return err
+		}
 		return errors.New("充值失败，请稍后重试")
 	}
 
 	if quotaToAdd > 0 {
-		RecordTopupLog(topUp.UserId, fmt.Sprintf("Waffo充值成功，充值额度: %v，支付金额: %.2f", logger.FormatQuota(quotaToAdd), topUp.Money), callerIp, topUp.PaymentMethod, PaymentMethodWaffo)
+		RecordTopupLog(topUp.UserId, fmt.Sprintf("Waffo充值成功，充值额度: %v，支付金额: %.2f %s", logger.FormatQuota(quotaToAdd), paidMoney, paidCurrency), callerIp, topUp.PaymentMethod, PaymentMethodWaffo)
 	}
 
 	return nil
 }
 
-func RechargeWaffoPancake(tradeNo string) (err error) {
+func RechargeWaffoPancake(tradeNo string, paidMoney float64, paidCurrency string) (err error) {
 	if tradeNo == "" {
 		return errors.New("未提供支付单号")
 	}
@@ -641,6 +682,10 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
+		if paidMoney > 0 && !samePaymentMoney(topUp.Money, paidMoney) {
+			return ErrTopUpAmountMismatch
+		}
+
 		quotaToAdd = int(decimal.NewFromFloat(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart())
 		if quotaToAdd <= 0 {
 			return errors.New("无效的充值额度")
@@ -661,11 +706,14 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 
 	if err != nil {
 		common.SysError("waffo pancake topup failed: " + err.Error())
+		if errors.Is(err, ErrTopUpAmountMismatch) {
+			return err
+		}
 		return errors.New("充值失败，请稍后重试")
 	}
 
 	if quotaToAdd > 0 {
-		RecordLog(topUp.UserId, LogTypeTopup, fmt.Sprintf("Waffo Pancake充值成功，充值额度: %v，支付金额: %.2f", logger.FormatQuota(quotaToAdd), topUp.Money))
+		RecordLog(topUp.UserId, LogTypeTopup, fmt.Sprintf("Waffo Pancake充值成功，充值额度: %v，支付金额: %.2f %s", logger.FormatQuota(quotaToAdd), paidMoney, paidCurrency))
 	}
 
 	return nil
