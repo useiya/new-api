@@ -186,6 +186,138 @@ func TestAlipayNotifyRejectsAmountMismatch(t *testing.T) {
 	require.Equal(t, 100, user.Quota)
 }
 
+func TestAlipayNotifyRejectsProviderOwnershipMismatch(t *testing.T) {
+	db := setupAlipayControllerTestDB(t)
+	privateKeyPEM, publicKeyPEM := generateControllerAlipayRSAKeyPair(t)
+	seedAlipayControllerUser(t, db, 21, 0)
+	seedOfficialAlipayProvider(t, db, privateKeyPEM, publicKeyPEM)
+
+	var providerA model.PaymentProviderInstance
+	require.NoError(t, db.Where("provider_key = ?", model.PaymentProviderAlipay).First(&providerA).Error)
+
+	providerB := &model.PaymentProviderInstance{
+		ProviderKey:    model.PaymentProviderAlipay,
+		Name:           "other alipay merchant",
+		Config:         fmt.Sprintf(`{"appId":"2026000000000999","privateKey":%q,"publicKey":%q}`, privateKeyPEM, publicKeyPEM),
+		SupportedTypes: model.PaymentTypeAlipay,
+		Enabled:        true,
+	}
+	require.NoError(t, db.Create(providerB).Error)
+
+	topUp := &model.TopUp{
+		UserId:          21,
+		Amount:          50,
+		Money:           365,
+		TradeNo:         "USR21NO_OWNED_BY_A",
+		PaymentMethod:   model.PaymentTypeAlipay,
+		PaymentProvider: model.PaymentProviderAlipay,
+		ProviderId:      providerA.Id,
+		CreateTime:      time.Now().Unix(),
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, topUp.Insert())
+
+	params := map[string]string{
+		"app_id":       "2026000000000999",
+		"buyer_id":     "2088000000000000",
+		"charset":      "utf-8",
+		"gmt_payment":  "2026-05-14 10:00:00",
+		"notify_time":  "2026-05-14 10:00:01",
+		"out_trade_no": topUp.TradeNo,
+		"seller_id":    "2088000000000999",
+		"subject":      "TUC50",
+		"total_amount": "365.00",
+		"trade_no":     "2026051400000000000000099",
+		"trade_status": "TRADE_SUCCESS",
+	}
+	signature, err := signControllerAlipayParams(privateKeyPEM, params)
+	require.NoError(t, err)
+	params["sign"] = signature
+	params["sign_type"] = "RSA2"
+
+	form := url.Values{}
+	for _, key := range sortedAlipayKeys(params) {
+		form.Set(key, params[key])
+	}
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/alipay/notify", strings.NewReader(form.Encode()))
+	ctx.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	AlipayNotify(ctx)
+
+	require.Equal(t, "fail", recorder.Body.String())
+	var saved model.TopUp
+	require.NoError(t, db.Where("trade_no = ?", topUp.TradeNo).First(&saved).Error)
+	require.Equal(t, common.TopUpStatusPending, saved.Status)
+	require.Zero(t, saved.CompleteTime)
+}
+
+func TestAlipayNotifyRejectsSellerIdMismatch(t *testing.T) {
+	db := setupAlipayControllerTestDB(t)
+	privateKeyPEM, publicKeyPEM := generateControllerAlipayRSAKeyPair(t)
+	seedAlipayControllerUser(t, db, 22, 0)
+
+	provider := &model.PaymentProviderInstance{
+		ProviderKey:    model.PaymentProviderAlipay,
+		Name:           "official alipay with seller",
+		Config:         fmt.Sprintf(`{"appId":"2026000000000001","privateKey":%q,"publicKey":%q,"sellerId":"2088000000000001"}`, privateKeyPEM, publicKeyPEM),
+		SupportedTypes: model.PaymentTypeAlipay,
+		Enabled:        true,
+	}
+	require.NoError(t, db.Create(provider).Error)
+
+	topUp := &model.TopUp{
+		UserId:          22,
+		Amount:          50,
+		Money:           365,
+		TradeNo:         "USR22NO_SELLER_CHECK",
+		PaymentMethod:   model.PaymentTypeAlipay,
+		PaymentProvider: model.PaymentProviderAlipay,
+		ProviderId:      provider.Id,
+		CreateTime:      time.Now().Unix(),
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, topUp.Insert())
+
+	params := map[string]string{
+		"app_id":       "2026000000000001",
+		"buyer_id":     "2088000000000000",
+		"charset":      "utf-8",
+		"gmt_payment":  "2026-05-14 10:00:00",
+		"notify_time":  "2026-05-14 10:00:01",
+		"out_trade_no": topUp.TradeNo,
+		"seller_id":    "2088000000000999",
+		"subject":      "TUC50",
+		"total_amount": "365.00",
+		"trade_no":     "2026051400000000000000098",
+		"trade_status": "TRADE_SUCCESS",
+	}
+	signature, err := signControllerAlipayParams(privateKeyPEM, params)
+	require.NoError(t, err)
+	params["sign"] = signature
+	params["sign_type"] = "RSA2"
+
+	form := url.Values{}
+	for _, key := range sortedAlipayKeys(params) {
+		form.Set(key, params[key])
+	}
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/alipay/notify", strings.NewReader(form.Encode()))
+	ctx.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	AlipayNotify(ctx)
+
+	require.Equal(t, "fail", recorder.Body.String())
+	var saved model.TopUp
+	require.NoError(t, db.Where("trade_no = ?", topUp.TradeNo).First(&saved).Error)
+	require.Equal(t, common.TopUpStatusPending, saved.Status)
+	require.Zero(t, saved.CompleteTime)
+}
+
 func TestTopupReturnURLUsesConsoleTopupPath(t *testing.T) {
 	setupAlipayControllerTestDB(t)
 	configureEpayCallbackTestState(t)

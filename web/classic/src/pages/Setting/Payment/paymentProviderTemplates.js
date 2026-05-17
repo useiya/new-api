@@ -27,7 +27,6 @@ export const ALIPAY_SOURCE_OPTIONS = [
 
 export const WXPAY_SOURCE_OPTIONS = [
   { value: '', label: '未配置（默认易支付）' },
-  { value: 'official_wxpay', label: '官方微信支付' },
   { value: 'easypay_wxpay', label: '易支付微信' },
 ];
 
@@ -65,42 +64,13 @@ export const PROVIDER_TEMPLATES = {
     name: 'Alipay Direct',
     supported_types: ['alipay'],
     payment_mode: '',
-    config: { appId: '', privateKey: '', publicKey: '' },
+    config: { appId: '', privateKey: '', publicKey: '', sellerId: '', gatewayUrl: '' },
     fields: [
       { key: 'appId', label: 'App ID', secret: false },
       { key: 'privateKey', label: '应用私钥', secret: true, textarea: true },
       { key: 'publicKey', label: '支付宝公钥', secret: true, textarea: true },
-    ],
-  },
-  wxpay: {
-    provider_key: 'wxpay',
-    label: '官方微信支付',
-    name: 'WeChat Pay Direct',
-    supported_types: ['wxpay'],
-    payment_mode: '',
-    config: {
-      appId: '',
-      mchId: '',
-      privateKey: '',
-      apiV3Key: '',
-      certSerial: '',
-      publicKey: '',
-      publicKeyId: '',
-      mpAppId: '',
-      h5AppName: '',
-      h5AppUrl: '',
-    },
-    fields: [
-      { key: 'appId', label: 'App ID', secret: false },
-      { key: 'mchId', label: '商户号', secret: false },
-      { key: 'privateKey', label: '商户私钥', secret: true, textarea: true },
-      { key: 'apiV3Key', label: 'API v3 密钥', secret: true },
-      { key: 'certSerial', label: '商户证书序列号', secret: false },
-      { key: 'publicKey', label: '微信支付公钥', secret: true, textarea: true },
-      { key: 'publicKeyId', label: '微信支付公钥 ID', secret: false },
-      { key: 'mpAppId', label: '公众号 App ID', secret: false },
-      { key: 'h5AppName', label: 'H5 应用名称', secret: false },
-      { key: 'h5AppUrl', label: 'H5 应用 URL', secret: false },
+      { key: 'sellerId', label: '商户 PID（可选，启用回调白名单）', secret: false },
+      { key: 'gatewayUrl', label: '网关地址（可选，留空使用生产网关）', secret: false },
     ],
   },
 };

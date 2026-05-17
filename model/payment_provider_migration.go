@@ -1,7 +1,6 @@
 package model
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -18,7 +17,7 @@ func EnsureLegacyEpayProviderInstance() error {
 	if _, err := FirstEnabledPaymentProviderByKey(PaymentProviderEpay); err == nil {
 		return ensureLegacyVisibleMethodOptions()
 	}
-	config, err := json.Marshal(legacyEpayConfig())
+	config, err := common.Marshal(legacyEpayConfig())
 	if err != nil {
 		return err
 	}

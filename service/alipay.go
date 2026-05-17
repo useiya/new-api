@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -15,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/QuantumNous/new-api/common"
 )
 
 const DefaultAlipayGatewayURL = "https://openapi.alipay.com/gateway.do"
@@ -29,6 +30,8 @@ const (
 
 type AlipayClient struct {
 	appID      string
+	sellerID   string
+	gatewayURL string
 	privateKey *rsa.PrivateKey
 	publicKey  *rsa.PublicKey
 }
@@ -54,14 +57,49 @@ func NewAlipayClient(config map[string]string) (*AlipayClient, error) {
 	if appID == "" || privateKey == nil || publicKey == nil {
 		return nil, errors.New("invalid alipay config")
 	}
-	return &AlipayClient{appID: appID, privateKey: privateKey, publicKey: publicKey}, nil
+	gatewayURL := strings.TrimSpace(firstConfigValue(config, "gatewayUrl", "gatewayURL"))
+	if gatewayURL == "" {
+		gatewayURL = DefaultAlipayGatewayURL
+	}
+	return &AlipayClient{
+		appID:      appID,
+		sellerID:   strings.TrimSpace(firstConfigValue(config, "sellerId", "sellerID")),
+		gatewayURL: gatewayURL,
+		privateKey: privateKey,
+		publicKey:  publicKey,
+	}, nil
+}
+
+// AppID returns the configured Alipay application ID.
+func (c *AlipayClient) AppID() string {
+	if c == nil {
+		return ""
+	}
+	return c.appID
+}
+
+// SellerID returns the configured Alipay seller ID. Empty means callbacks
+// from any seller are accepted (no whitelist enforcement).
+func (c *AlipayClient) SellerID() string {
+	if c == nil {
+		return ""
+	}
+	return c.sellerID
+}
+
+// GatewayURL returns the effective Alipay gateway URL (production or sandbox).
+func (c *AlipayClient) GatewayURL() string {
+	if c == nil || c.gatewayURL == "" {
+		return DefaultAlipayGatewayURL
+	}
+	return c.gatewayURL
 }
 
 func (c *AlipayClient) BuildPagePayParams(args *AlipayPagePayArgs) (string, map[string]string, error) {
 	if c == nil || args == nil || args.NotifyURL == nil || args.ReturnURL == nil {
 		return "", nil, errors.New("invalid alipay request")
 	}
-	bizContent, err := json.Marshal(map[string]string{
+	bizContent, err := common.Marshal(map[string]string{
 		"out_trade_no": args.OutTradeNo,
 		"product_code": alipayProductCodeWeb,
 		"total_amount": args.Amount,
@@ -88,7 +126,7 @@ func (c *AlipayClient) BuildPagePayParams(args *AlipayPagePayArgs) (string, map[
 		return "", nil, err
 	}
 	params["sign"] = signature
-	return DefaultAlipayGatewayURL, params, nil
+	return c.GatewayURL(), params, nil
 }
 
 func (c *AlipayClient) VerifyNotification(params map[string]string) error {

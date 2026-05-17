@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -23,7 +24,15 @@ const (
 )
 
 func requestOfficialAlipayTopup(c *gin.Context, req *EpayRequest, userID int, payMoney float64, provider *model.PaymentProviderInstance) {
-	client, err := getOfficialAlipayClient(provider)
+	if provider == nil {
+		var lookupErr error
+		provider, lookupErr = model.FirstEnabledPaymentProviderByKey(model.PaymentProviderAlipay)
+		if lookupErr != nil || provider == nil {
+			c.JSON(http.StatusOK, gin.H{"message": "error", "data": "当前管理员未配置支付信息"})
+			return
+		}
+	}
+	client, err := newAlipayClientFromProvider(provider)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "当前管理员未配置支付信息"})
 		return
@@ -43,12 +52,13 @@ func requestOfficialAlipayTopup(c *gin.Context, req *EpayRequest, userID int, pa
 		return
 	}
 	topUp := buildTopUpRecord(userID, req.Amount, payMoney, tradeNo, model.PaymentProviderAlipay, req.PaymentMethod)
+	topUp.ProviderId = provider.Id
 	if err := topUp.Insert(); err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("支付宝官方 创建充值订单失败 user_id=%d trade_no=%s amount=%s error=%q", userID, tradeNo, formatTopupAmount(req.Amount), err.Error()))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建订单失败"})
 		return
 	}
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("支付宝官方 充值订单创建成功 user_id=%d trade_no=%s amount=%s money=%.2f uri=%q params=%q", userID, tradeNo, formatTopupAmount(req.Amount), payMoney, uri, common.GetJsonString(params)))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("支付宝官方 充值订单创建成功 user_id=%d trade_no=%s provider_id=%d amount=%s money=%.2f uri=%q params=%q", userID, tradeNo, provider.Id, formatTopupAmount(req.Amount), payMoney, uri, common.GetJsonString(params)))
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": params, "url": uri})
 }
 
@@ -57,7 +67,7 @@ func AlipayNotify(c *gin.Context) {
 	if !ok {
 		return
 	}
-	_, client, ok := loadOfficialAlipayNotifier(c, params)
+	provider, client, ok := loadOfficialAlipayNotifier(c, params)
 	if !ok {
 		return
 	}
@@ -66,22 +76,23 @@ func AlipayNotify(c *gin.Context) {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
 	}
+	if !validateAlipayNotifySeller(c, client, params) {
+		_, _ = c.Writer.Write([]byte("fail"))
+		return
+	}
 	logger.LogInfo(c.Request.Context(), fmt.Sprintf("支付宝官方 webhook 验签成功 trade_no=%s trade_status=%s client_ip=%s", params["out_trade_no"], params["trade_status"], c.ClientIP()))
 	if !isSuccessfulAlipayTrade(params["trade_status"]) {
 		_, _ = c.Writer.Write([]byte("success"))
 		return
 	}
-	if !completeOfficialAlipayTopup(c, params) {
+	if !completeOfficialAlipayTopup(c, provider, params) {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
 	}
 	_, _ = c.Writer.Write([]byte("success"))
 }
 
-func getOfficialAlipayClient(provider *model.PaymentProviderInstance) (*service.AlipayClient, error) {
-	if provider == nil {
-		provider, _ = model.FirstEnabledPaymentProviderByKey(model.PaymentProviderAlipay)
-	}
+func newAlipayClientFromProvider(provider *model.PaymentProviderInstance) (*service.AlipayClient, error) {
 	if provider == nil {
 		return nil, fmt.Errorf("missing official alipay provider")
 	}
@@ -90,6 +101,19 @@ func getOfficialAlipayClient(provider *model.PaymentProviderInstance) (*service.
 		return nil, err
 	}
 	return service.NewAlipayClient(cfg)
+}
+
+func validateAlipayNotifySeller(c *gin.Context, client *service.AlipayClient, params map[string]string) bool {
+	expected := client.SellerID()
+	if expected == "" {
+		return true
+	}
+	actual := strings.TrimSpace(params["seller_id"])
+	if actual == expected {
+		return true
+	}
+	logger.LogWarn(c.Request.Context(), fmt.Sprintf("支付宝官方 webhook seller_id 不匹配 expected=%q actual=%q trade_no=%s client_ip=%s", expected, actual, params["out_trade_no"], c.ClientIP()))
+	return false
 }
 
 func alipayCallbackURLs() (*url.URL, *url.URL) {
@@ -140,7 +164,7 @@ func loadOfficialAlipayNotifier(c *gin.Context, params map[string]string) (*mode
 		_, _ = c.Writer.Write([]byte("fail"))
 		return nil, nil, false
 	}
-	client, err := getOfficialAlipayClient(provider)
+	client, err := newAlipayClientFromProvider(provider)
 	if err != nil {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return nil, nil, false
@@ -148,7 +172,7 @@ func loadOfficialAlipayNotifier(c *gin.Context, params map[string]string) (*mode
 	return provider, client, true
 }
 
-func completeOfficialAlipayTopup(c *gin.Context, params map[string]string) bool {
+func completeOfficialAlipayTopup(c *gin.Context, provider *model.PaymentProviderInstance, params map[string]string) bool {
 	tradeNo := params["out_trade_no"]
 	paidMoney, err := strconv.ParseFloat(params["total_amount"], 64)
 	if err != nil {
@@ -158,6 +182,10 @@ func completeOfficialAlipayTopup(c *gin.Context, params map[string]string) bool 
 
 	LockOrder(tradeNo)
 	defer UnlockOrder(tradeNo)
+
+	if !ensureAlipayTopUpProviderOwnership(c, tradeNo, provider) {
+		return false
+	}
 
 	result, err := model.CompleteTopUpPayment(tradeNo, model.PaymentProviderAlipay, model.PaymentTypeAlipay, paidMoney)
 	if err != nil {
@@ -171,8 +199,24 @@ func completeOfficialAlipayTopup(c *gin.Context, params map[string]string) bool 
 		logger.LogInfo(c.Request.Context(), fmt.Sprintf("支付宝官方 webhook 重复通知已忽略 trade_no=%s user_id=%d client_ip=%s", result.TopUp.TradeNo, result.TopUp.UserId, c.ClientIP()))
 		return true
 	}
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("支付宝官方 充值成功 trade_no=%s user_id=%d quota_to_add=%d", result.TopUp.TradeNo, result.TopUp.UserId, result.QuotaToAdd))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("支付宝官方 充值成功 trade_no=%s user_id=%d provider_id=%d quota_to_add=%d", result.TopUp.TradeNo, result.TopUp.UserId, result.TopUp.ProviderId, result.QuotaToAdd))
 	model.RecordTopupLog(result.TopUp.UserId, fmt.Sprintf("使用在线充值成功，充值金额: %v，支付金额：%f", logger.LogQuota(result.QuotaToAdd), result.TopUp.Money), c.ClientIP(), result.TopUp.PaymentMethod, model.PaymentProviderAlipay)
+	return true
+}
+
+func ensureAlipayTopUpProviderOwnership(c *gin.Context, tradeNo string, provider *model.PaymentProviderInstance) bool {
+	if provider == nil {
+		return false
+	}
+	topUp := model.GetTopUpByTradeNo(tradeNo)
+	if topUp == nil {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("支付宝官方 webhook 未找到订单 trade_no=%s client_ip=%s", tradeNo, c.ClientIP()))
+		return false
+	}
+	if topUp.ProviderId != 0 && topUp.ProviderId != provider.Id {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("支付宝官方 webhook provider 不匹配 trade_no=%s expected_provider_id=%d actual_provider_id=%d client_ip=%s", tradeNo, topUp.ProviderId, provider.Id, c.ClientIP()))
+		return false
+	}
 	return true
 }
 

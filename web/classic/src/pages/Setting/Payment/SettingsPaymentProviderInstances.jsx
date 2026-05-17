@@ -119,7 +119,7 @@ export default function SettingsPaymentProviderInstances() {
         type='info'
         icon={<CreditCard size={16} />}
         description={t(
-          '服务商实例用于保存 EasyPay、官方支付宝、官方微信的商户参数。敏感字段在读取时不会回显，编辑时留空会保留原值。',
+          '服务商实例用于保存 EasyPay、官方支付宝的商户参数。敏感字段在读取时不会回显，编辑时留空会保留原值。',
         )}
         style={{ marginBottom: 16 }}
       />

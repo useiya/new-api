@@ -106,7 +106,7 @@ export function PaymentProviderInstancesSection() {
         <h3 className='text-lg font-medium'>{t('Payment Providers')}</h3>
         <p className='text-muted-foreground text-sm'>
           {t(
-            'Manage EasyPay, Alipay Direct, and WeChat Pay Direct provider instances'
+            'Manage EasyPay and Alipay Direct provider instances'
           )}
         </p>
       </div>

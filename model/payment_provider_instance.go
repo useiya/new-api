@@ -1,9 +1,10 @@
 package model
 
 import (
-	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/QuantumNous/new-api/common"
 )
 
 type PaymentProviderInstance struct {
@@ -27,7 +28,7 @@ func (p *PaymentProviderInstance) ConfigMap() (map[string]string, error) {
 	if strings.TrimSpace(p.Config) == "" {
 		return cfg, nil
 	}
-	if err := json.Unmarshal([]byte(p.Config), &cfg); err != nil {
+	if err := common.Unmarshal([]byte(p.Config), &cfg); err != nil {
 		return nil, err
 	}
 	return cfg, nil
@@ -59,7 +60,7 @@ func IsSensitivePaymentProviderConfigField(providerKey, key string) bool {
 func MergePaymentProviderConfig(currentRaw string, next map[string]string) (string, error) {
 	current := map[string]string{}
 	if strings.TrimSpace(currentRaw) != "" {
-		if err := json.Unmarshal([]byte(currentRaw), &current); err != nil {
+		if err := common.Unmarshal([]byte(currentRaw), &current); err != nil {
 			return "", err
 		}
 	}
@@ -69,7 +70,7 @@ func MergePaymentProviderConfig(currentRaw string, next map[string]string) (stri
 		}
 		current[key] = value
 	}
-	raw, err := json.Marshal(current)
+	raw, err := common.Marshal(current)
 	return string(raw), err
 }
 

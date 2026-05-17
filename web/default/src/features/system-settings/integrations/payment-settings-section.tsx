@@ -152,7 +152,6 @@ const ALIPAY_SOURCE_OPTIONS = [
 
 const WXPAY_SOURCE_OPTIONS = [
   { value: '', label: 'Not configured' },
-  { value: 'official_wxpay', label: 'Official WeChat Pay' },
   { value: 'easypay_wxpay', label: 'EasyPay WeChat Pay' },
 ]
 

@@ -1,223 +1,243 @@
-# 支付宝付款链自测报告
+# 官方支付宝充值链路自测指南
 
-## 1. 结论
+> 本文档专门覆盖**官方支付宝直连**（`PaymentProviderAlipay`，`source = official_alipay`）的端到端验证，不包含 EasyPay 中转的支付宝路径（后者由 `EpayNotify` 处理，与本链路解耦）。
 
-本次自测确认：
+## 1. 适用范围
 
-- `new-api` 的支付宝充值入口可以正常走到后端 `RequestEpay`
-- 后端可以根据 `payment_provider_instances` 中的 `epay` provider 为 `alipay` 生成支付跳转 URL 与签名参数
-- 订单会以 `pending` 状态写入 `top_ups`
-- 模拟易支付成功回调后，订单状态会更新为 `success`，并为用户增加额度
+| 维度 | 内容 |
+|---|---|
+| 后端入口 | `controller.requestOfficialAlipayTopup` |
+| 异步回调 | `controller.AlipayNotify`（路由 `POST /api/user/alipay/notify`） |
+| 同步返回 | `system_setting.ServerAddress + /console/topup`（前端 toast/轮询，非鉴权来源） |
+| Provider 后端 key | `model.PaymentProviderAlipay = "alipay"` |
+| 前端 source 选项 | `official_alipay` |
+| SDK | 自研 `service.AlipayClient`（RSA2 + PKCS#8/PKCS#1） |
 
-本次未覆盖：
+## 2. 自测前置
 
-- 真实支付宝扫码/收银台支付
-- 真实第三方易支付网关联通性
-- 真实异步回调从外部网关回打本服务
+### 2.1 沙箱准备
 
-原因：当前环境数据库中不存在可用的真实商户配置，本次使用临时测试 provider 和本地模拟回调完成链路验证。
+1. 在 [支付宝开放平台沙箱](https://open.alipay.com/develop/sandbox/app) 申请沙箱应用，获取：
+   - `APPID`（沙箱版）
+   - 商户应用私钥（PKCS#8 或 PKCS#1）
+   - **支付宝公钥**（注意：是支付宝公钥，不是应用公钥）
+   - 商户 PID（`seller_id`）
+2. 沙箱网关 URL：`https://openapi.alipaydev.com/gateway.do`
+3. 沙箱买家账号：从沙箱后台「沙箱账号 → 买家账号」复制。
 
-## 2. 测试时间与环境
+### 2.2 服务侧准备
 
-- 时间：`2026-05-13 17:13:30 +0800`
-- 服务启动方式：`PORT=31001 GOCACHE=/private/tmp/new-api-go-build-cache go run .`
-- 数据库：本机 MySQL，库名 `new_api`
-- 测试用户：`users.id = 2`
-- 认证方式：`Authorization: Bearer codex-test-token-20260513` + `New-Api-User: 2`
+设置回调可达地址：
 
-## 3. 测试前置
+```bash
+# operation_setting.CustomCallbackAddress 或 system_setting.ServerAddress
+# 必须是公网可达且支持 HTTPS 的域名（或内网穿透）
+export SERVER_ADDRESS="https://your-domain.com"
+```
 
-为避免依赖真实商户，本次临时注入了一个测试 `epay` provider：
+确认数据库迁移已应用：
+
+```bash
+go run . migrate    # 或正常启动一次，AutoMigrate 会自动 ADD COLUMN provider_id 到 top_ups
+```
+
+检查列存在（任一 DB）：
+
+```sql
+-- SQLite
+PRAGMA table_info(top_ups);  -- 应包含 provider_id
+-- MySQL
+SHOW COLUMNS FROM top_ups LIKE 'provider_id';
+-- PostgreSQL
+SELECT column_name FROM information_schema.columns
+ WHERE table_name = 'top_ups' AND column_name = 'provider_id';
+```
+
+### 2.3 创建 Provider 实例
+
+通过管理后台「系统设置 → 集成 → 支付提供商」新增 Alipay Direct 实例，JSON 配置示例：
 
 ```json
 {
-  "provider_key": "epay",
-  "name": "Codex Alipay Chain Test",
-  "config": {
-    "pid": "test-pid-1001",
-    "pkey": "test-key-1001",
-    "apiBase": "https://pay.example.com"
-  },
-  "supported_types": "alipay,wxpay",
-  "enabled": true,
-  "payment_mode": "qrcode"
+  "appId": "2021000000000000",
+  "privateKey": "MIIEvQIBADANBgkqhki...（PKCS#8 私钥，可直接粘贴裸 base64 也可粘贴完整 PEM）",
+  "publicKey":  "MIIBIjANBgkqhki...（支付宝公钥）",
+  "sellerId":   "2088000000000001",
+  "gatewayUrl": "https://openapi.alipaydev.com/gateway.do"
 }
 ```
 
-同时临时写入：
+字段说明：
 
-- `payment_visible_method_alipay_source = easypay_alipay`
-- `payment_visible_method_alipay_enabled = true`
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `appId` | ✅ | 支付宝开放平台 APPID |
+| `privateKey` | ✅ | 商户应用 RSA2 私钥；支持 PKCS#1/PKCS#8，PEM/裸 base64 自动识别 |
+| `publicKey` | ✅ | **支付宝公钥**（不是应用公钥） |
+| `sellerId` | ⚠️ 强烈建议 | 商户 PID；填了之后回调会校验 `seller_id` 是否匹配，防止其他商户密钥伪造完成本商户订单 |
+| `gatewayUrl` | ⚠️ 沙箱必填 | 默认生产环境 `https://openapi.alipay.com/gateway.do`，沙箱填 `https://openapi.alipaydev.com/gateway.do` |
 
-## 4. 测试步骤
+启用后，进入「系统设置 → 集成 → 支付」，将「支付宝来源」选为 `Official Alipay`，并开启「支付宝可见」。
 
-### 4.1 启动服务
+## 3. 端到端自测步骤
 
-服务启动成功，日志出现：
-
-```text
-New API v0.0.0 started
-Local: http://localhost:31001/
-```
-
-### 4.2 查询充值配置
-
-请求：
+### 3.1 拉起支付
 
 ```bash
-curl -sS \
-  -H 'Authorization: Bearer codex-test-token-20260513' \
-  -H 'New-Api-User: 2' \
-  http://127.0.0.1:31001/api/user/topup/info
-```
-
-结果：
-
-- `success = true`
-- `enable_online_topup = true`
-- `pay_methods` 包含 `alipay`
-
-说明前端充值页可以展示支付宝入口。
-
-### 4.3 发起支付宝充值请求
-
-请求：
-
-```bash
-curl -sS -X POST \
+curl -sS -X POST "https://your-domain.com/api/user/pay" \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer codex-test-token-20260513' \
-  -H 'New-Api-User: 2' \
-  -d '{"amount":50,"payment_method":"alipay"}' \
-  http://127.0.0.1:31001/api/user/pay
+  -H 'Authorization: Bearer <USER_ACCESS_TOKEN>' \
+  -H 'New-Api-User: <USER_ID>' \
+  -d '{"amount":1,"payment_method":"alipay"}'
 ```
 
-返回：
+期望响应：
 
 ```json
 {
   "message": "success",
-  "url": "https://pay.example.com/submit.php",
+  "url": "https://openapi.alipaydev.com/gateway.do",
   "data": {
-    "device": "pc",
-    "money": "365.00",
-    "name": "TUC50",
-    "notify_url": "https://54lb.com/api/user/epay/notify",
-    "out_trade_no": "USR2NOA2jRpQ1778663475",
-    "pid": "test-pid-1001",
-    "return_url": "https://54lb.com/console/log",
-    "sign": "cbc028531131ad880c96ec107270496c",
-    "sign_type": "MD5",
-    "type": "alipay"
+    "app_id": "2021000000000000",
+    "method": "alipay.trade.page.pay",
+    "sign_type": "RSA2",
+    "sign": "...base64...",
+    "biz_content": "{\"out_trade_no\":\"USR...\",\"product_code\":\"FAST_INSTANT_TRADE_PAY\",\"total_amount\":\"...\",\"subject\":\"TUC1\"}",
+    "notify_url": "https://your-domain.com/api/user/alipay/notify",
+    "return_url": "https://your-domain.com/console/topup",
+    "timestamp": "..."
   }
 }
 ```
 
-说明：
+校验点：
 
-- 后端已经按支付宝方式生成了易支付跳转地址与签名参数
-- 这一步就是前端点击“支付宝充值”后真正提交表单的数据来源
+- `url` 必须是配置的 `gatewayUrl`（沙箱时为 `*alipaydev*`）。
+- `notify_url` 和 `return_url` 必须可公网访问；本地开发用 `ngrok`/`cloudflare tunnel` 暴露。
+- 同一时刻 DB 应已写入 `top_ups` 行，`status='pending'`、`provider_id=<刚才创建的 provider.Id>`、`payment_provider='alipay'`。
 
-### 4.4 检查订单落库
-
-数据库查询到新增记录：
-
-```json
-{
-  "user_id": 2,
-  "amount": 50,
-  "money": 365,
-  "trade_no": "USR2NOA2jRpQ1778663475",
-  "payment_method": "alipay",
-  "payment_provider": "epay",
-  "status": "pending"
-}
+```sql
+SELECT id, trade_no, user_id, money, status, provider_id, payment_provider
+  FROM top_ups
+ ORDER BY id DESC LIMIT 1;
 ```
 
-说明订单创建链路正常。
+### 3.2 浏览器完成支付
 
-### 4.5 模拟易支付成功回调
+将上一步 `data` 中的所有字段拼成 form，POST 到 `url`：
 
-使用相同 `pkey` 生成 MD5 签名后，向 `/api/user/epay/notify` 发送成功回调：
+```html
+<form method="POST" action="https://openapi.alipaydev.com/gateway.do">
+  <input name="app_id"      value="..."/>
+  <input name="method"      value="alipay.trade.page.pay"/>
+  <input name="sign_type"   value="RSA2"/>
+  <input name="sign"        value="..."/>
+  <input name="biz_content" value='{"out_trade_no":"...","product_code":"FAST_INSTANT_TRADE_PAY","total_amount":"1.00","subject":"TUC1"}'/>
+  <input name="notify_url"  value="https://your-domain.com/api/user/alipay/notify"/>
+  <input name="return_url"  value="https://your-domain.com/console/topup"/>
+  <input name="charset"     value="utf-8"/>
+  <input name="format"      value="JSON"/>
+  <input name="timestamp"   value="..."/>
+  <input name="version"     value="1.0"/>
+  <button type="submit">Pay</button>
+</form>
+```
+
+或更简单：前端的「充值」按钮已经自动生成上述 form 并提交。
+
+用沙箱买家账号扫码 / 登录完成支付。
+
+### 3.3 验证异步回调
+
+支付完成后，支付宝沙箱会向 `notify_url` POST 一份 form-urlencoded 通知。`AlipayNotify` 处理顺序：
+
+1. **解析 form** — 失败返回 `fail`
+2. **`app_id` 路由到 provider** — 找不到返回 `fail`
+3. **RSA2 验签** — 验签失败返回 `fail`
+4. **`seller_id` 白名单**（仅当 provider 配置了 `sellerId`）— 不匹配返回 `fail`
+5. **订单归属校验** — `top_ups.provider_id != provider.Id` 时返回 `fail`
+6. **`trade_status`** — 非 `TRADE_SUCCESS`/`TRADE_FINISHED` 返回 `success` 但不入账
+7. **`CompleteTopUpPayment` 事务**：
+   - 行锁 `FOR UPDATE`
+   - 金额精确匹配（保留 2 位小数）
+   - 状态 = `success` 时幂等返回 `success`
+   - 增加用户 quota + 记录 topup log
+8. 写 `success` 文本响应
+
+校验：
+
+```sql
+SELECT id, trade_no, status, complete_time, provider_id
+  FROM top_ups WHERE trade_no = '<刚才的订单号>';
+
+SELECT id, username, quota FROM users WHERE id = <USER_ID>;
+```
+
+期望：`status='success'`、`complete_time > 0`、用户 `quota` 增加对应额度。
+
+### 3.4 异常场景验证（强烈建议手工触发）
+
+| 场景 | 操作 | 期望 |
+|---|---|---|
+| 重复通知 | 用 curl 重复 POST 同一 form | 第二次 → 返回 `success`，DB 不再变更，日志输出 "重复通知已忽略" |
+| 错误签名 | 篡改任一 form 字段后重发 | 返回 `fail` |
+| 错误 seller_id | 在 `sellerId` 已配的前提下改 form 的 `seller_id` | 返回 `fail`（注意签名仍要有效；可改用受控的测试 provider） |
+| 金额不一致 | 改 form 的 `total_amount` | 返回 `fail`，订单状态保持 `pending` |
+| 跨 provider 伪造 | 用 provider B 的密钥签名，但 form 中 `out_trade_no` 是 provider A 创建的订单 | 返回 `fail`（订单归属不匹配） |
+
+## 4. 自动化测试
+
+仓库内置 5 个相关单元测试，跑：
 
 ```bash
-curl -sS -X POST \
-  -H 'Content-Type: application/x-www-form-urlencoded' \
-  --data 'money=365.00&name=TUC50&out_trade_no=USR2NOA2jRpQ1778663475&pid=test-pid-1001&trade_no=TESTTRADE123456&trade_status=TRADE_SUCCESS&type=alipay&sign=5b1df030bf4548064a9230eb76920cac&sign_type=MD5' \
-  http://127.0.0.1:31001/api/user/epay/notify
+go test ./service/...    -run TestAlipay         -v
+go test ./controller/... -run TestAlipay         -v
 ```
 
-返回：
+覆盖：
 
-```text
-success
-```
+- `TestBuildPagePayParamsReturnsGatewayForm` — 拉起支付 form 结构 + 签名
+- `TestVerifyNotificationAcceptsValidRSA2Signature` — 验签正向
+- `TestBuildPagePayParamsUsesCustomGatewayURL` — 沙箱网关覆盖
+- `TestNewAlipayClientDefaultsToProductionGateway` — 默认生产网关
+- `TestRequestOfficialAlipayTopupReturnsGatewayForm` — controller 创建订单
+- `TestAlipayNotifyCompletesPendingTopUp` — 回调完成订单 + 增加 quota
+- `TestAlipayNotifyRejectsAmountMismatch` — 金额不一致拒绝
+- `TestAlipayNotifyRejectsProviderOwnershipMismatch` — **跨 provider 伪造防御**
+- `TestAlipayNotifyRejectsSellerIdMismatch` — **seller_id 白名单**
+- `TestTopupReturnURLUsesConsoleTopupPath` — 回调 URL 拼装
 
-服务日志显示：
+## 5. 上线 Checklist
 
-```text
-易支付 webhook 验签成功
-易支付 充值成功 trade_no=USR2NOA2jRpQ1778663475 user_id=2 quota_to_add=25000000
-```
+- [ ] 沙箱完成 3.1 ~ 3.4 全流程
+- [ ] 切换到生产 `gatewayUrl`（或留空），重新跑 3.1 ~ 3.3 一次（最小金额）
+- [ ] 监控异步通知响应码 200，文本严格为 `success` / `fail`
+- [ ] DB 中 `top_ups` 全部带 `provider_id`（新订单），旧订单可逐步回填
+- [ ] 配置告警：30 分钟未结算的 `pending` 订单（指示通知丢失）
+- [ ] 检查 `payment_provider_instances.config` 的私钥未泄漏到任何日志输出
+- [ ] 前端「微信支付来源」下拉**不应**出现 `Official WeChat Pay`（官方微信支付通道未实现）
 
-### 4.6 检查回调后状态
+## 6. 已知限制
 
-回调后数据库状态：
+| 项 | 说明 | 后续计划 |
+|---|---|---|
+| 无 `alipay.trade.query` 主动查询 | 通知丢失时订单永久 `pending`，只能管理员手动 `AdminCompleteTopUp` 补单 | 后续版本加定时任务 |
+| 无 `alipay.trade.close` | 长期 pending 订单不会自动过期 | 同上 |
+| 无退款 API | `RefundEnabled` 列存在但未读取 | 后续版本接入 `alipay.trade.refund` |
+| 官方微信支付 | UI 选项已下线；后端常量保留以兼容旧数据，但 `ProviderKeyForVisibleMethodSource` 路由到 `wxpay` 时无 handler 处理 | 后续版本实现 |
 
-- `top_ups.status = success`
-- 用户 `quota` 从 `88484675` 增加到 `113484675`
+## 7. 故障排查
 
-说明回调处理、订单完成、额度发放链路正常。
+| 现象 | 可能原因 | 排查 |
+|---|---|---|
+| 拉起返回 "拉起支付失败" | provider 配置中 RSA 私钥格式错误 | 检查 `privateKey` 字段，必须能用 `openssl rsa -in key.pem -check` 验证 |
+| 拉起返回 "当前管理员未配置支付信息" | provider 未启用或未匹配 | 检查 `payment_provider_instances` 中 `enabled=true` 且 `provider_key='alipay'` |
+| 回调 `fail` 但日志显示 "验签失败" | `publicKey` 配置成了「应用公钥」而非「支付宝公钥」 | 重新从支付宝平台复制**支付宝公钥** |
+| 回调 `fail` 日志显示 "provider 不匹配" | 订单创建后切换了 provider 启用状态 | 不要修改正在使用的 provider；新增 provider 而非替换 |
+| 回调 `fail` 日志显示 "seller_id 不匹配" | provider 配的 `sellerId` 与支付宝实际推送的不一致 | 在沙箱后台确认 PID，更新 provider 配置 |
+| 回调 `fail` 日志显示 "金额解析失败" | 支付宝以非数字格式回传 `total_amount`（极少见） | 检查原始 form，必要时联系支付宝技术支持 |
 
-## 5. 观察项
+---
 
-本次最初发现一个实现细节：
-
-- `EpayNotify` 成功后会把 `top_ups.status` 更新为 `success`
-- 但 `top_ups.complete_time` 仍为 `0`
-
-这不会阻塞充值成功，但会导致“完成时间”字段不准确。该问题已在 2026-05-14 的回调事务化改造中修正：
-
-- 支付宝官方回调和易支付回调只在订单事务完成后返回 `success`
-- 事务内完成订单锁定、金额校验、状态更新、额度增加和 `complete_time` 写入
-- 金额不一致或本地入账失败时返回 `fail`，让支付网关重试
-
-相关代码位于：
-
-- [controller/topup.go](/Users/libo/Work/projects/code/tools/new-api/controller/topup.go)
-- [model/topup.go](/Users/libo/Work/projects/code/tools/new-api/model/topup.go)
-
-## 6. 清理结果
-
-测试完成后已清理：
-
-- 临时 `payment_provider_instances` 记录
-- 临时 `payment_visible_method_alipay_*` options
-- 测试用户临时 `access_token`
-- 测试订单
-- 测试充值日志
-- 测试期间增加的用户额度
-
-清理后确认：
-
-- 测试 provider 数量：`0`
-- 测试订单数量：`0`
-- 用户 `id=2` 的 `quota` 已恢复为 `88484675`
-- 用户 `id=2` 的 `access_token` 已恢复为 `NULL`
-
-## 7. 最终判断
-
-如果页面上的支付宝按钮配置为：
-
-- source：`easypay_alipay`
-- enabled：`true`
-
-并且存在一个可用的 `epay` provider，那么当前代码链已经可以：
-
-1. 展示支付宝充值入口
-2. 发起充值请求
-3. 生成第三方支付跳转参数
-4. 创建待支付订单
-5. 接收成功回调并完成充值
-
-当前仍不能据此证明“真实支付宝付款一定可用”，因为真实付款还取决于外部易支付网关、商户参数、回调域名与公网可达性。
+**编写时间**：2026-05-17  
+**适用代码版本**：`07a756f4` 之后，本次「MVP 上线包」修复（C1+C2+C3+沙箱网关）合入后

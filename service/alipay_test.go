@@ -81,6 +81,203 @@ func TestVerifyNotificationAcceptsValidRSA2Signature(t *testing.T) {
 	require.NoError(t, client.VerifyNotification(params))
 }
 
+func TestBuildPagePayParamsUsesCustomGatewayURL(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+	sandboxURL := "https://openapi.alipaydev.com/gateway.do"
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+		"gatewayUrl": sandboxURL,
+		"sellerId":   "2088000000000001",
+	})
+	require.NoError(t, err)
+	require.Equal(t, sandboxURL, client.GatewayURL())
+	require.Equal(t, "2088000000000001", client.SellerID())
+
+	notifyURL, err := url.Parse("https://merchant.example.com/api/user/alipay/notify")
+	require.NoError(t, err)
+	returnURL, err := url.Parse("https://merchant.example.com/console/topup")
+	require.NoError(t, err)
+
+	gateway, _, err := client.BuildPagePayParams(&AlipayPagePayArgs{
+		OutTradeNo: "USR1NO123456",
+		Subject:    "TUC50",
+		Amount:     "365.00",
+		NotifyURL:  notifyURL,
+		ReturnURL:  returnURL,
+	})
+	require.NoError(t, err)
+	require.Equal(t, sandboxURL, gateway)
+}
+
+func TestNewAlipayClientDefaultsToProductionGateway(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+	})
+	require.NoError(t, err)
+	require.Equal(t, DefaultAlipayGatewayURL, client.GatewayURL())
+	require.Empty(t, client.SellerID())
+}
+
+func TestNewAlipayClientAcceptsAliasKeys(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":           "2026000000000001",
+		"appPrivateKey":   privateKeyPEM,
+		"alipayPublicKey": publicKeyPEM,
+		"gatewayURL":      "https://openapi.alipaydev.com/gateway.do",
+		"sellerID":        "2088000000000077",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "2026000000000001", client.AppID())
+	require.Equal(t, "2088000000000077", client.SellerID())
+	require.Equal(t, "https://openapi.alipaydev.com/gateway.do", client.GatewayURL())
+}
+
+func TestNewAlipayClientRejectsMissingAppID(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	_, err := NewAlipayClient(map[string]string{
+		"appId":      "",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+	})
+	require.Error(t, err)
+}
+
+func TestNewAlipayClientRejectsMissingPrivateKey(t *testing.T) {
+	_, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	_, err := NewAlipayClient(map[string]string{
+		"appId":     "2026000000000001",
+		"publicKey": publicKeyPEM,
+	})
+	require.Error(t, err)
+}
+
+func TestNewAlipayClientRejectsInvalidPrivateKeyPEM(t *testing.T) {
+	_, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	_, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": "not-a-valid-pem",
+		"publicKey":  publicKeyPEM,
+	})
+	require.Error(t, err)
+}
+
+func TestNewAlipayClientRejectsInvalidPublicKeyPEM(t *testing.T) {
+	privateKeyPEM, _ := generateAlipayRSAKeyPair(t)
+
+	_, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": privateKeyPEM,
+		"publicKey":  "not-a-valid-pem",
+	})
+	require.Error(t, err)
+}
+
+func TestVerifyNotificationRejectsTamperedSignature(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+	})
+	require.NoError(t, err)
+
+	params := map[string]string{
+		"app_id":       "2026000000000001",
+		"out_trade_no": "USR1NO123456",
+		"seller_id":    "2088000000000001",
+		"total_amount": "365.00",
+		"trade_no":     "2026051400000000000000001",
+		"trade_status": "TRADE_SUCCESS",
+	}
+	signature, err := signAlipayParams(privateKeyPEM, params)
+	require.NoError(t, err)
+	params["sign"] = signature
+	params["sign_type"] = "RSA2"
+
+	// Tamper with a field after signing.
+	params["total_amount"] = "1.00"
+
+	require.Error(t, client.VerifyNotification(params))
+}
+
+func TestVerifyNotificationRejectsMalformedSignature(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+	})
+	require.NoError(t, err)
+
+	params := map[string]string{
+		"app_id":       "2026000000000001",
+		"out_trade_no": "USR1NO123456",
+		"total_amount": "365.00",
+		"trade_status": "TRADE_SUCCESS",
+		"sign":         "not-base64!!!",
+		"sign_type":    "RSA2",
+	}
+
+	require.Error(t, client.VerifyNotification(params))
+}
+
+func TestAlipayClientNilSafetyOnAccessors(t *testing.T) {
+	var nilClient *AlipayClient
+	require.Empty(t, nilClient.AppID())
+	require.Empty(t, nilClient.SellerID())
+	require.Equal(t, DefaultAlipayGatewayURL, nilClient.GatewayURL())
+}
+
+func TestNewAlipayClientTrimsWhitespaceInConfig(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":      "  2026000000000001  ",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+		"sellerId":   "  2088000000000077  ",
+		"gatewayUrl": "  https://openapi.alipaydev.com/gateway.do  ",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "2026000000000001", client.AppID())
+	require.Equal(t, "2088000000000077", client.SellerID())
+	require.Equal(t, "https://openapi.alipaydev.com/gateway.do", client.GatewayURL())
+}
+
+func TestBuildPagePayParamsRejectsNilURLs(t *testing.T) {
+	privateKeyPEM, publicKeyPEM := generateAlipayRSAKeyPair(t)
+
+	client, err := NewAlipayClient(map[string]string{
+		"appId":      "2026000000000001",
+		"privateKey": privateKeyPEM,
+		"publicKey":  publicKeyPEM,
+	})
+	require.NoError(t, err)
+
+	_, _, err = client.BuildPagePayParams(&AlipayPagePayArgs{
+		OutTradeNo: "T1",
+		Subject:    "TUC1",
+		Amount:     "1.00",
+		NotifyURL:  nil,
+		ReturnURL:  nil,
+	})
+	require.Error(t, err)
+}
+
 func generateAlipayRSAKeyPair(t *testing.T) (string, string) {
 	t.Helper()
 
