@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	//"os"
 	//"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,6 +35,26 @@ func SetTheme(t string) {
 	if t == "default" || t == "classic" {
 		themeValue.Store(t)
 	}
+}
+
+// ThemeAwarePath rewrites legacy /console/* paths to the default-theme
+// equivalents when the active theme is "default".  For "classic" (or any
+// other theme) the path is returned unchanged.  The function only touches
+// known prefixes so it is safe to call with arbitrary suffixes and query
+// strings.
+func ThemeAwarePath(suffix string) string {
+	if GetTheme() != "default" {
+		return suffix
+	}
+	switch {
+	case strings.HasPrefix(suffix, "/console/topup"):
+		return strings.Replace(suffix, "/console/topup", "/wallet", 1)
+	case strings.HasPrefix(suffix, "/console/log"):
+		return strings.Replace(suffix, "/console/log", "/usage-logs", 1)
+	case strings.HasPrefix(suffix, "/console/personal"):
+		return strings.Replace(suffix, "/console/personal", "/profile", 1)
+	}
+	return suffix
 }
 
 // var ChatLink = ""
@@ -99,6 +120,8 @@ var InsecureTLSConfig = &tls.Config{InsecureSkipVerify: true}
 var SMTPServer = ""
 var SMTPPort = 587
 var SMTPSSLEnabled = false
+var SMTPStartTLSEnabled = false
+var SMTPInsecureSkipVerify = false
 var SMTPForceAuthLogin = false
 var SMTPAccount = ""
 var SMTPFrom = ""
@@ -130,14 +153,27 @@ var QuotaRemindThreshold = 1000
 var PreConsumedQuota = 500
 
 var RetryTimes = 0
+var MaxChannelAttempts = 3
+var UserMaxConcurrentRequests = 0
 
 //var RootUserEmail = ""
 
 var IsMasterNode bool
 
-// NodeName 节点名称，从 NODE_NAME 环境变量读取；
-// 用于审计日志中标识节点身份，在容器/K8s 部署时比自动探测到的容器内网 IP 更具可读性。
+const (
+	NodeNameSourceManual   = "manual"
+	NodeNameSourceHostname = "hostname"
+)
+
+// NodeName 节点名称，优先从 NODE_NAME 环境变量读取，未配置时回退主机名。
+// 用于审计日志和后台任务中标识节点身份；多实例部署时建议显式配置稳定 NODE_NAME。
 var NodeName = ""
+
+// NodeNameSource records how NodeName was chosen so future instance-management
+// reporting can distinguish operator-configured names from automatic fallback.
+var NodeNameSource = NodeNameSourceHostname
+
+var NodeNameManuallyConfigured bool
 
 var requestInterval int
 var RequestInterval time.Duration
@@ -149,6 +185,7 @@ var BatchUpdateInterval int
 
 var RelayTimeout int // unit is second
 
+var RelayIdleConnTimeout int // unit is second
 var RelayMaxIdleConns int
 var RelayMaxIdleConnsPerHost int
 
@@ -158,7 +195,8 @@ var GeminiSafetySetting string
 var CohereSafetySetting string
 
 const (
-	RequestIdKey = "X-Oneapi-Request-Id"
+	RequestIdKey         = "X-Oneapi-Request-Id"
+	UpstreamRequestIdKey = "X-Upstream-Request-Id"
 )
 
 const (
@@ -204,6 +242,50 @@ var (
 	SearchRateLimitEnable         = true
 	SearchRateLimitNum            = 10
 	SearchRateLimitDuration int64 = 60
+
+	// Relay pre-auth rate limits (applies before TokenAuth, keyed by client IP)
+	RelayRateLimitEnabled           = true
+	RelayPreAuthRateLimitNum        = 120
+	RelayPreAuthRateLimitDuration   = int64(60)
+	RelayModelsRateLimitNum         = 60
+	RelayModelsRateLimitDuration    = int64(60)
+	RelayTextRateLimitNum           = 60
+	RelayTextRateLimitDuration      = int64(60)
+	RelayEmbeddingRateLimitNum      = 60
+	RelayEmbeddingRateLimitDuration = int64(60)
+	RelayImageRateLimitNum          = 10
+	RelayImageRateLimitDuration     = int64(60)
+	RelayAudioRateLimitNum          = 10
+	RelayAudioRateLimitDuration     = int64(60)
+	RelayRealtimeRateLimitNum       = 5
+	RelayRealtimeRateLimitDuration  = int64(60)
+	RelayTaskRateLimitNum           = 10
+	RelayTaskRateLimitDuration      = int64(60)
+
+	RelayRequestBodyLimitEnabled = true
+	RelayModelsBodyLimitMB       = 1
+	RelayTextBodyLimitMB         = 8
+	RelayEmbeddingBodyLimitMB    = 8
+	RelayImageBodyLimitMB        = 32
+	RelayAudioBodyLimitMB        = 64
+	RelayRealtimeBodyLimitMB     = 4
+	RelayTaskBodyLimitMB         = 32
+
+	CompressedRequestGuardEnabled = true
+	CompressedRequestMaxRatio     = 80
+
+	RelayActiveConnectionLimitEnabled = true
+	RelayRealtimeActiveConnLimit      = 2
+	RelayStreamActiveConnLimit        = 10
+
+	RelayAttackModeEnabled           = false
+	AttackModeRateLimitPercent       = 50
+	AttackModeBodyLimitPercent       = 50
+	AttackModeActiveConnLimitPercent = 50
+	AttackModeCompressedMaxRatio     = 20
+	AttackModeResponseBodyLimitMB    = 0
+	AttackModeDisableModels          = false
+	RequireRedisForPublicRelay       = false
 )
 
 var RateLimitKeyExpirationDuration = 20 * time.Minute

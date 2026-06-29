@@ -32,6 +32,7 @@ import {
   onDiscordOAuthClicked,
   onCustomOAuthClicked,
 } from '../../helpers';
+import { encryptPassword } from '../../helpers/password';
 import Turnstile from 'react-turnstile';
 import {
   Button,
@@ -235,9 +236,13 @@ const RegisterForm = () => {
           affCode = localStorage.getItem('aff');
         }
         inputs.aff_code = affCode;
+
+        // 暂时禁用密码加密
+        // const encryptedPassword = await encryptPassword(inputs.password);
+
         const res = await API.post(
           `/api/user/register?turnstile=${turnstileToken}`,
-          inputs,
+          inputs, // 直接发送原始数据
         );
         const { success, message } = res.data;
         if (success) {
@@ -770,7 +775,7 @@ const RegisterForm = () => {
   };
 
   return (
-    <div className='relative overflow-hidden bg-gray-100 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8'>
+    <div className='classic-page-fill relative overflow-hidden bg-gray-100 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8'>
       {/* 背景模糊晕染球 */}
       <div
         className='blur-ball blur-ball-indigo'

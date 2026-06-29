@@ -69,6 +69,12 @@ export interface UserProfile {
   created_time: number
   /** User settings (JSON string) */
   setting?: string
+  /** User-specific concurrent request limit override */
+  max_concurrent_requests?: number | null
+  /** System-wide default concurrent request limit */
+  system_max_concurrent_requests?: number
+  /** Effective concurrent request limit */
+  effective_max_concurrent_requests?: number
   /** WeChat ID (OAuth) */
   wechat_id?: string
   /** GitHub ID (OAuth) */

@@ -39,9 +39,12 @@ export function buildSearchParams(
   filters: LogFilters,
   logCategory: LogCategory
 ): Record<string, unknown> {
-  const baseParams: Record<string, unknown> = {
+  const timeParams: Record<string, unknown> = {
     ...(filters.startTime && { startTime: filters.startTime.getTime() }),
     ...(filters.endTime && { endTime: filters.endTime.getTime() }),
+  }
+  const baseParams: Record<string, unknown> = {
+    ...timeParams,
     ...(filters.channel && { channel: filters.channel }),
   }
 
@@ -55,7 +58,13 @@ export function buildSearchParams(
         ...(commonFilters.group && { group: commonFilters.group }),
         ...(commonFilters.username && { username: commonFilters.username }),
         ...(commonFilters.requestId && { requestId: commonFilters.requestId }),
+        ...(commonFilters.upstreamRequestId && {
+          upstreamRequestId: commonFilters.upstreamRequestId,
+        }),
       }
+    }
+    case 'other': {
+      return timeParams
     }
     case 'drawing': {
       const drawingFilters = filters as DrawingLogFilters

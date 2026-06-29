@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 )
 
 func GetEnvOrDefault(env string, defaultValue int) int {
@@ -35,4 +36,12 @@ func GetEnvOrDefaultBool(env string, defaultValue bool) bool {
 		return defaultValue
 	}
 	return b
+}
+
+// IsProductionLike returns true unless the operator explicitly opts into a
+// relaxed local environment. This makes secure defaults the fallback for
+// commercial deployments where ENVIRONMENT is often omitted.
+func IsProductionLike() bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("ENVIRONMENT")))
+	return env != "development" && env != "dev" && env != "test" && env != "local"
 }

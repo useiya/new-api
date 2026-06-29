@@ -2,22 +2,17 @@ package controller
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
-	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
 )
-
-// UpdateTaskBulk 薄入口，实际轮询逻辑在 service 层
-func UpdateTaskBulk() {
-	service.TaskPollingLoop()
-}
 
 func GetAllTask(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
@@ -91,4 +86,37 @@ func tasksToDto(tasks []*model.Task, fillUser bool) []*dto.TaskDto {
 		result[i] = relay.TaskModel2Dto(task)
 	}
 	return result
+}
+
+// GetPollingHealth 获取轮询系统健康状态和监控指标
+func GetPollingHealth(c *gin.Context) {
+	metrics := service.GetPollingMetrics()
+
+	// 检查健康状态：最近60秒内有轮询活动
+	lastPollTimeStr, _ := metrics["last_poll_time"].(string)
+	lastPollTime, err := time.Parse(time.RFC3339, lastPollTimeStr)
+	healthy := err == nil && time.Since(lastPollTime) < 60*time.Second
+
+	response := gin.H{
+		"healthy": healthy,
+		"metrics": metrics,
+		"config": gin.H{
+			"polling_interval":    constant.TaskPollingInterval,
+			"item_interval":       constant.TaskItemInterval,
+			"concurrent_workers":  constant.TaskConcurrentWorkers,
+			"batch_size":          constant.TaskBatchSize,
+			"query_limit":         constant.TaskQueryLimit,
+			"timeout_minutes":     constant.TaskTimeoutMinutes,
+		},
+	}
+
+	if healthy {
+		common.ApiSuccess(c, response)
+	} else {
+		c.JSON(503, gin.H{
+			"success": false,
+			"message": "Polling system is unhealthy",
+			"data":    response,
+		})
+	}
 }

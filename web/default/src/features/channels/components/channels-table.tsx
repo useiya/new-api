@@ -16,29 +16,56 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState, useMemo, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+<<<<<<< HEAD
 import {
-  getCoreRowModel,
-  useReactTable,
-  getExpandedRowModel,
   type OnChangeFn,
+  type ColumnFiltersState,
   type SortingState,
-  type VisibilityState,
-  type ExpandedState,
   type Row,
 } from '@tanstack/react-table'
-import { useDebounce, useMediaQuery } from '@/hooks'
+import { useMediaQuery } from '@/hooks'
 import { useTranslation } from 'react-i18next'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+=======
+import type { OnChangeFn, SortingState, Row } from '@tanstack/react-table'
+import { Eye, EyeOff } from 'lucide-react'
+import { useState, useMemo, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
   DataTablePage,
+  DataTableViewOptions,
+  useDebouncedColumnFilter,
+  useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { useMediaQuery } from '@/hooks'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { getLobeIcon } from '@/lib/lobe-icon'
+
 import { getChannels, searchChannels, getGroups } from '../api'
 import {
   DEFAULT_PAGE_SIZE,
@@ -53,11 +80,29 @@ import {
   getChannelTypeLabel,
 } from '../lib'
 import type { Channel, ChannelSortBy } from '../types'
+import { ChannelCard } from './channel-card'
 import { useChannelsColumns } from './channels-columns'
 import { useChannels } from './channels-provider'
 import { DataTableBulkActions } from './data-table-bulk-actions'
 
 const route = getRouteApi('/_authenticated/channels/')
+<<<<<<< HEAD
+const ALL_FILTER_VALUE = 'all'
+const QUICK_TYPE_FILTERS = [
+  { label: 'OpenAI', icon: 'OpenAI.Color' },
+  { label: 'Anthropic', icon: 'Claude.Color' },
+] as const
+const QUICK_TYPE_FILTER_LABELS = QUICK_TYPE_FILTERS.map(
+  (filter) => filter.label
+)
+const QUICK_STATUS_FILTERS = CHANNEL_STATUS_OPTIONS as ReadonlyArray<{
+  value: string
+  label: string
+}>
+=======
+const CHANNELS_COLUMN_VISIBILITY_STORAGE_KEY = 'channels:column-visibility'
+const CHANNELS_VIEW_MODE_STORAGE_KEY = 'channels:view-mode'
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 
 const CHANNEL_SORTABLE_COLUMNS = new Set<ChannelSortBy>([
   'id',
@@ -74,19 +119,110 @@ function isDisabledChannelRow(channel: Channel) {
   )
 }
 
+function getSingleFilterValue(
+  columnFilters: ColumnFiltersState,
+  columnId: string
+): string | undefined {
+  const value = columnFilters.find((filter) => filter.id === columnId)?.value
+  return Array.isArray(value) ? value.find((item) => item !== ALL_FILTER_VALUE) : undefined
+}
+
+function setSingleFilterValue(
+  onColumnFiltersChange: OnChangeFn<ColumnFiltersState>,
+  columnId: string,
+  value: string | undefined
+) {
+  onColumnFiltersChange((previous) => {
+    const filters = previous.filter((filter) => filter.id !== columnId)
+    return value ? [...filters, { id: columnId, value: [value] }] : filters
+  })
+}
+
+function FilterPill(props: {
+  active: boolean
+  children: React.ReactNode
+  onClick: () => void
+}) {
+  return (
+    <Button
+      type='button'
+      variant='outline'
+      size='sm'
+      onClick={props.onClick}
+      className={cn(
+        'h-8 rounded-full border-border/80 bg-background px-3 text-sm font-semibold shadow-none transition-colors',
+        'hover:border-primary/50 hover:bg-primary/5 hover:text-primary',
+        props.active &&
+          'border-primary/40 bg-primary/10 text-primary shadow-sm hover:bg-primary/15 hover:text-primary'
+      )}
+    >
+      {props.children}
+    </Button>
+  )
+}
+
+function ProviderFilterIcon(props: { icon: string; label: string }) {
+  return (
+    <span
+      className='inline-flex size-3.5 shrink-0 items-center justify-center'
+      title={props.label}
+      aria-label={props.label}
+    >
+      {getLobeIcon(props.icon, 14)}
+    </span>
+  )
+}
+
+function ChannelsFilterSelect(props: {
+  value?: string
+  fallbackLabel: string
+  options: { value: string; label: string }[]
+  onChange: (value: string | undefined) => void
+  className?: string
+}) {
+  const selectedLabel =
+    props.options.find((option) => option.value === props.value)?.label ??
+    props.fallbackLabel
+
+  return (
+    <Select
+      value={props.value || ALL_FILTER_VALUE}
+      onValueChange={(value) =>
+        props.onChange(
+          !value || value === ALL_FILTER_VALUE ? undefined : value
+        )
+      }
+    >
+      <SelectTrigger className={cn('w-full sm:w-[140px] lg:w-[160px]', props.className)}>
+        <SelectValue>{selectedLabel}</SelectValue>
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        <SelectGroup>
+          <SelectItem value={ALL_FILTER_VALUE}>{props.fallbackLabel}</SelectItem>
+          {props.options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
+
 export function ChannelsTable() {
   const { t } = useTranslation()
-  const { enableTagMode, idSort } = useChannels()
+  const {
+    enableTagMode,
+    idSort,
+    batchMode,
+    sensitiveVisible,
+    setSensitiveVisible,
+  } = useChannels()
   const isMobile = useMediaQuery('(max-width: 640px)')
 
   // Table state
   const [sorting, setSorting] = useState<SortingState>([])
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
-    models: false,
-    tag: false,
-  })
-  const [rowSelection, setRowSelection] = useState({})
-  const [expanded, setExpanded] = useState<ExpandedState>({})
 
   // URL state management
   const {
@@ -116,35 +252,24 @@ export function ChannelsTable() {
   // Extract filters from column filters
   const statusFilter =
     (columnFilters.find((f) => f.id === 'status')?.value as string[]) || []
-  const typeFilter =
-    (columnFilters.find((f) => f.id === 'type')?.value as string[]) || []
+  const typeFilter = useMemo(
+    () => (columnFilters.find((f) => f.id === 'type')?.value as string[]) || [],
+    [columnFilters]
+  )
   const groupFilter =
     (columnFilters.find((f) => f.id === 'group')?.value as string[]) || []
-  const modelFilterFromUrl =
-    (columnFilters.find((f) => f.id === 'model')?.value as string) || ''
-
-  // Local state for immediate input feedback
-  const [modelFilterInput, setModelFilterInput] = useState(modelFilterFromUrl)
-  const debouncedModelFilter = useDebounce(modelFilterInput, 500)
-
-  // Sync local input with URL when URL changes (e.g., from back/forward navigation)
-  useEffect(() => {
-    setModelFilterInput(modelFilterFromUrl)
-  }, [modelFilterFromUrl])
-
-  // Update URL when debounced value changes
-  useEffect(() => {
-    if (debouncedModelFilter !== modelFilterFromUrl) {
-      onColumnFiltersChange((prev) => {
-        const filtered = prev.filter((f) => f.id !== 'model')
-        return debouncedModelFilter
-          ? [...filtered, { id: 'model', value: debouncedModelFilter }]
-          : filtered
-      })
-    }
-  }, [debouncedModelFilter, modelFilterFromUrl, onColumnFiltersChange])
-
-  const modelFilter = modelFilterFromUrl
+  const {
+    value: modelFilter,
+    inputValue: modelFilterInput,
+    onChange: onModelFilterInputChange,
+    onCompositionStart: onModelFilterCompositionStart,
+    onCompositionEnd: onModelFilterCompositionEnd,
+    resetInput: resetModelFilterInput,
+  } = useDebouncedColumnFilter({
+    columnFilters,
+    columnId: 'model',
+    onColumnFiltersChange,
+  })
 
   // Determine whether to use search or regular list API
   const shouldSearch = Boolean(globalFilter?.trim() || modelFilter.trim())
@@ -276,43 +401,42 @@ export function ChannelsTable() {
   const typeCounts = data?.data?.type_counts
 
   // Columns configuration
-  const columns = useChannelsColumns()
+  const columns = useChannelsColumns({ enableSelection: batchMode })
 
   // React Table instance
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: channels,
     columns,
-    pageCount: Math.ceil(totalCount / pagination.pageSize),
-    state: {
-      sorting,
-      columnFilters,
-      columnVisibility,
-      rowSelection,
-      pagination,
-      expanded,
-      globalFilter,
+    totalCount,
+    sorting,
+    initialColumnVisibility: {
+      models: false,
+      tag: false,
     },
-    enableRowSelection: (row: Row<Channel>) => !isTagAggregateRow(row.original),
-    onRowSelectionChange: setRowSelection,
+    columnVisibilityStorageKey: CHANNELS_COLUMN_VISIBILITY_STORAGE_KEY,
+    columnFilters,
+    pagination,
+    globalFilter,
+    enableRowSelection: batchMode
+      ? (row: Row<Channel>) => !isTagAggregateRow(row.original)
+      : false,
     onSortingChange: handleSortingChange,
     onColumnFiltersChange,
-    onColumnVisibilityChange: setColumnVisibility,
     onPaginationChange,
-    onExpandedChange: setExpanded,
     onGlobalFilterChange,
-    getCoreRowModel: getCoreRowModel(),
-    getExpandedRowModel: getExpandedRowModel(),
     getSubRows: (row: Channel & { children?: Channel[] }) => row.children,
     manualPagination: true,
     manualSorting: true,
     manualFiltering: true,
+    withExpandedRowModel: true,
+    ensurePageInRange,
   })
 
-  // Ensure page is in range when total count changes
-  const pageCount = table.getPageCount()
   useEffect(() => {
-    ensurePageInRange(pageCount)
-  }, [pageCount, ensurePageInRange])
+    if (!batchMode) {
+      table.resetRowSelection()
+    }
+  }, [batchMode, table])
 
   // Prepare filter options from existing channel types only.
   const typeFilterOptions = useMemo(() => {
@@ -368,8 +492,135 @@ export function ChannelsTable() {
 
   const groupFilterOptions = [
     { label: t('All Groups'), value: 'all' },
-    ...groupOptions,
+    ...groupOptions.map((option) => ({
+      ...option,
+      label: sensitiveVisible ? option.label : '••••',
+    })),
   ]
+
+  const statusFilterValue = getSingleFilterValue(columnFilters, 'status')
+  const groupFilterValue = getSingleFilterValue(columnFilters, 'group')
+  const selectedStatusValue = statusFilterValue ?? ALL_FILTER_VALUE
+  const selectedQuickTypeLabel = useMemo(
+    () =>
+      QUICK_TYPE_FILTER_LABELS.find((label) => {
+        const matchedOption = typeFilterOptions.find(
+          (option) => option.label === label
+        )
+        return matchedOption && typeFilter.includes(matchedOption.value)
+      }) ?? null,
+    [typeFilter, typeFilterOptions]
+  )
+
+  const handleQuickTypeFilter = (
+    label: (typeof QUICK_TYPE_FILTER_LABELS)[number]
+  ) => {
+    const matchedOption = typeFilterOptions.find((option) => option.label === label)
+    if (!matchedOption || matchedOption.value === ALL_FILTER_VALUE) {
+      return
+    }
+
+    setSingleFilterValue(
+      onColumnFiltersChange,
+      'type',
+      selectedQuickTypeLabel === label ? undefined : matchedOption.value
+    )
+  }
+
+  const handleQuickStatusFilter = (value: string) => {
+    setSingleFilterValue(
+      onColumnFiltersChange,
+      'status',
+      value === ALL_FILTER_VALUE || selectedStatusValue === value
+        ? undefined
+        : value
+    )
+  }
+
+  const customToolbar = (
+    <div className='flex flex-wrap items-center gap-2 sm:gap-3'>
+      <Input
+        placeholder={t('Filter by name, ID, or key...')}
+        value={globalFilter ?? ''}
+        onChange={(event) => onGlobalFilterChange?.(event.target.value)}
+        className='w-full sm:w-[240px] lg:w-[320px]'
+      />
+
+      <Input
+        placeholder={t('Filter by model...')}
+        value={modelFilterInput}
+        onChange={onModelFilterInputChange}
+        onCompositionStart={onModelFilterCompositionStart}
+        onCompositionEnd={onModelFilterCompositionEnd}
+        className='w-full sm:w-[180px] lg:w-[220px]'
+      />
+
+      <div className='flex flex-wrap items-center gap-2'>
+        {QUICK_TYPE_FILTERS.map((filter) => (
+          <FilterPill
+            key={filter.label}
+            active={selectedQuickTypeLabel === filter.label}
+            onClick={() => handleQuickTypeFilter(filter.label)}
+          >
+            <span className='inline-flex items-center gap-1.5'>
+              <ProviderFilterIcon
+                icon={filter.icon}
+                label={filter.label}
+              />
+              <span>{t(filter.label)}</span>
+            </span>
+          </FilterPill>
+        ))}
+      </div>
+
+      <div className='flex flex-wrap items-center gap-2'>
+        {QUICK_STATUS_FILTERS.map((option) => (
+          <FilterPill
+            key={option.value}
+            active={selectedStatusValue === option.value}
+            onClick={() => handleQuickStatusFilter(option.value)}
+          >
+            {t(option.label)}
+          </FilterPill>
+        ))}
+      </div>
+
+      <ChannelsFilterSelect
+        value={groupFilterValue}
+        fallbackLabel={t('All Groups')}
+        options={groupFilterOptions
+          .filter((option) => option.value !== ALL_FILTER_VALUE)
+          .map((option) => ({
+            value: option.value,
+            label: option.label,
+          }))}
+        onChange={(value) =>
+          setSingleFilterValue(onColumnFiltersChange, 'group', value)
+        }
+      />
+
+      <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
+        {(globalFilter?.trim() ||
+          modelFilter.trim() ||
+          statusFilterValue ||
+          groupFilterValue ||
+          selectedQuickTypeLabel) && (
+          <Button
+            variant='ghost'
+            onClick={() => {
+              onGlobalFilterChange?.('')
+              onColumnFiltersChange([])
+              resetModelFilterInput()
+            }}
+            className='text-muted-foreground hover:text-foreground gap-1 px-2'
+          >
+            {t('Reset')}
+          </Button>
+        )}
+        <DataTableViewOptions table={table} />
+      </div>
+    </div>
+  )
 
   return (
     <DataTablePage
@@ -382,14 +633,37 @@ export function ChannelsTable() {
         'No channels available. Create your first channel to get started.'
       )}
       skeletonKeyPrefix='channel-skeleton'
+      enableCardView
+      viewModeStorageKey={CHANNELS_VIEW_MODE_STORAGE_KEY}
+      renderCard={(row, { isSelected }) => (
+        <ChannelCard row={row} isSelected={isSelected} />
+      )}
+      cardGridClassName='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-3'
       applyHeaderSize
+<<<<<<< HEAD
+      toolbar={customToolbar}
+      getRowClassName={(row, { isMobile }) =>
+        isDisabledChannelRow(row.original)
+          ? isMobile
+            ? DISABLED_ROW_MOBILE
+            : DISABLED_ROW_DESKTOP
+          : undefined
+      }
+      bulkActions={<DataTableBulkActions table={table} />}
+=======
       toolbarProps={{
         searchPlaceholder: t('Filter by name, ID, or key...'),
+        searchDebounceMs: 500,
+        onReset: () => {
+          resetModelFilterInput()
+        },
         additionalSearch: (
           <Input
             placeholder={t('Filter by model...')}
             value={modelFilterInput}
-            onChange={(e) => setModelFilterInput(e.target.value)}
+            onChange={onModelFilterInputChange}
+            onCompositionStart={onModelFilterCompositionStart}
+            onCompositionEnd={onModelFilterCompositionEnd}
             className='w-full sm:w-[150px] lg:w-[180px]'
           />
         ),
@@ -413,15 +687,38 @@ export function ChannelsTable() {
             singleSelect: true,
           },
         ],
+        preActions: (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant='ghost'
+                  size='icon'
+                  onClick={() => setSensitiveVisible(!sensitiveVisible)}
+                  aria-label={sensitiveVisible ? t('Hide') : t('Show')}
+                  className='text-muted-foreground hover:text-foreground size-8'
+                />
+              }
+            >
+              {sensitiveVisible ? <Eye /> : <EyeOff />}
+            </TooltipTrigger>
+            <TooltipContent>
+              {sensitiveVisible ? t('Hide') : t('Show')}
+            </TooltipContent>
+          </Tooltip>
+        ),
       }}
-      getRowClassName={(row, { isMobile }) =>
-        isDisabledChannelRow(row.original)
-          ? isMobile
-            ? DISABLED_ROW_MOBILE
-            : DISABLED_ROW_DESKTOP
-          : undefined
-      }
-      bulkActions={<DataTableBulkActions table={table} />}
+      getRowClassName={(row, { isMobile }) => {
+        if (!isDisabledChannelRow(row.original)) {
+          return undefined
+        }
+        if (isMobile) {
+          return DISABLED_ROW_MOBILE
+        }
+        return DISABLED_ROW_DESKTOP
+      }}
+      bulkActions={batchMode ? <DataTableBulkActions table={table} /> : null}
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
     />
   )
 }

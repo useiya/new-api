@@ -29,12 +29,15 @@ export function SignUp() {
 
   return (
     <AuthLayout>
-      <div className='w-full space-y-8'>
-        <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
+      <div className='w-full space-y-7'>
+        <div className='space-y-2 border-b pb-4'>
+          <p className='text-primary text-[11px] font-semibold tracking-[0.16em] uppercase'>
+            {t('Create workspace access')}
+          </p>
+          <h2 className='text-2xl font-semibold tracking-tight sm:text-[28px]'>
             {t('Create an account')}
           </h2>
-          <p className='text-muted-foreground text-left text-sm sm:text-base'>
+          <p className='text-muted-foreground text-sm leading-6'>
             {t('Already have an account?')}{' '}
             <Link
               to='/sign-in'
@@ -48,11 +51,7 @@ export function SignUp() {
 
         <SignUpForm />
 
-        <TermsFooter
-          variant='sign-up'
-          status={status}
-          className='text-center'
-        />
+        <TermsFooter variant='sign-up' status={status} className='text-left' />
       </div>
     </AuthLayout>
   )

@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 import { SectionPageLayout } from '@/components/layout'
+import { UserDetailsDialog } from './components/user-details-dialog'
+import { UserQuotaDialog } from './components/user-quota-dialog'
 import { UsersDeleteDialog } from './components/users-delete-dialog'
 import { UsersMutateDrawer } from './components/users-mutate-drawer'
 import { UsersPrimaryButtons } from './components/users-primary-buttons'
@@ -26,15 +28,12 @@ import { UsersTable } from './components/users-table'
 
 function UsersContent() {
   const { t } = useTranslation()
-  const { open, setOpen, currentRow } = useUsers()
+  const { open, setOpen, currentRow, triggerRefresh } = useUsers()
 
   return (
     <>
-      <SectionPageLayout>
+      <SectionPageLayout fixedContent>
         <SectionPageLayout.Title>{t('Users')}</SectionPageLayout.Title>
-        <SectionPageLayout.Description>
-          {t('Manage users and their permissions')}
-        </SectionPageLayout.Description>
         <SectionPageLayout.Actions>
           <UsersPrimaryButtons />
         </SectionPageLayout.Actions>
@@ -48,6 +47,25 @@ function UsersContent() {
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
         currentRow={open === 'update' ? currentRow || undefined : undefined}
       />
+      {currentRow ? (
+        <>
+          <UserDetailsDialog
+            open={open === 'details'}
+            onOpenChange={(isOpen) => !isOpen && setOpen(null)}
+            user={currentRow}
+          />
+          <UserQuotaDialog
+            open={open === 'quota'}
+            onOpenChange={(isOpen) => !isOpen && setOpen(null)}
+            userId={currentRow.id}
+            currentQuota={currentRow.quota}
+            onSuccess={() => {
+              setOpen(null)
+              triggerRefresh()
+            }}
+          />
+        </>
+      ) : null}
       <UsersDeleteDialog />
     </>
   )

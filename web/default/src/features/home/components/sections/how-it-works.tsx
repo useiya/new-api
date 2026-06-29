@@ -49,35 +49,33 @@ export function HowItWorks() {
   ]
 
   return (
-    <section className='border-border/40 relative z-10 border-t px-6 py-24 md:py-32'>
+    <section className='relative z-10 px-6 pt-8 pb-10 md:pt-10 md:pb-12'>
       <div className='mx-auto max-w-6xl'>
-        <AnimateInView className='mb-16 text-center md:mb-20'>
-          <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('How It Works')}
-          </p>
-          <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('Three steps to get started')}
+        <AnimateInView className='mb-8 max-w-2xl'>
+          <p className='console-section-kicker mb-3'>{t('How It Works')}</p>
+          <h2 className='text-2xl font-semibold tracking-tight md:text-3xl'>
+            {t('Three steps to get traffic under control')}
           </h2>
         </AnimateInView>
 
-        <div className='grid gap-8 md:grid-cols-3 md:gap-12'>
+        <div className='grid gap-3 md:grid-cols-3'>
           {steps.map((step, i) => (
             <AnimateInView
               key={step.num}
               delay={i * 150}
               animation='fade-up'
-              className='relative flex flex-col items-center text-center'
+              className='console-surface relative flex flex-col p-5'
             >
-              <div className='relative mb-6'>
-                <div className='text-muted-foreground border-border/50 bg-muted/30 flex size-16 items-center justify-center rounded-2xl border transition-colors'>
+              <div className='mb-5 flex items-center justify-between'>
+                <div className='text-muted-foreground bg-muted flex size-10 items-center justify-center rounded-lg border'>
                   {step.icon}
                 </div>
-                <div className='bg-foreground text-background absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full text-xs font-bold'>
+                <div className='text-muted-foreground bg-background rounded-md border px-2 py-1 font-mono text-xs font-semibold'>
                   {step.num}
                 </div>
               </div>
               <h3 className='mb-2 text-base font-semibold'>{step.title}</h3>
-              <p className='text-muted-foreground max-w-[240px] text-sm leading-relaxed'>
+              <p className='text-muted-foreground text-sm leading-6'>
                 {step.desc}
               </p>
             </AnimateInView>

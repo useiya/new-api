@@ -1,0 +1,34 @@
+# Header Nav Visual Comparison Context
+
+- Task statement: Analyze two supplied screenshots of the public top navigation and compare them with the current system implementation.
+- Desired outcome: Identify whether current implementation matches the intended visual state and clarify the target behavior before any implementation.
+- Stated solution: The user invoked deep-interview and asked for analysis only.
+- Probable intent hypothesis: The user wants the top navigation to use the compact elevated pill style shown in image 1, while image 2/current implementation looks too flat and loose.
+- Known facts/evidence:
+  - `web/default/src/components/layout/components/public-header.tsx` renders the public fixed header.
+  - Current header root is `fixed inset-x-0 top-0 z-50`.
+  - Current inner wrapper is `mx-auto max-w-7xl px-4 md:px-6`.
+  - Current nav uses `h-16 rounded-none border-b bg-background/94 backdrop-blur-sm`.
+  - There is no scroll-position state in `PublicHeader`; it imports `useEffect/useState` for mobile menu/auth prompt, not header scroll compaction.
+  - Public pages use `PublicLayout`, which renders `PublicHeader`.
+- Constraints:
+  - Must follow `web/default/AGENTS.md`: React 19, TypeScript, Tailwind, i18n, TanStack Router, Bun validation.
+  - Protected project identifiers must not be modified.
+- Unknowns/open questions:
+  - Whether image 1 should be the always-on header style or only the scrolled state.
+  - Whether image 2 should remain as the top-of-page/unscrolled transparent state.
+  - Whether this behavior applies to all public pages or only homepage/model market.
+- Decision-boundary unknowns:
+  - Whether implementation may change global `PublicHeader` behavior across public pages.
+  - Exact scroll threshold and mobile behavior.
+- Likely codebase touchpoints:
+  - `web/default/src/components/layout/components/public-header.tsx`
+  - `web/default/src/components/layout/components/public-layout.tsx`
+  - `web/default/src/components/layout/components/header-logo.tsx`
+- Relevant repo docs/rules/context inspected:
+  - `/AGENTS.md`
+  - `web/default/AGENTS.md`
+  - Existing `.omx/context/packyapi-console-ui-redesign-20260625T075002Z.md` noted as related prior UI context.
+- Terminology or doc/code conflicts found:
+  - User screenshots imply a two-state top nav, but current code has one static style and no scroll-driven header style transition.
+- Prompt-safe initial-context summary status: not_needed

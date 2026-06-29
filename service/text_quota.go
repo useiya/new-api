@@ -156,6 +156,19 @@ func composeTieredTextQuota(relayInfo *relaycommon.RelayInfo, summary textQuotaS
 	return tieredQuota + int(summary.ToolCallSurchargeQuota.Round(0).IntPart())
 }
 
+func estimateQuotaForMissingTextUsage(relayInfo *relaycommon.RelayInfo) int {
+	if relayInfo == nil {
+		return 0
+	}
+	if snap := relayInfo.TieredBillingSnapshot; snap != nil && snap.EstimatedQuotaAfterGroup > 0 {
+		return snap.EstimatedQuotaAfterGroup
+	}
+	if relayInfo.FinalPreConsumedQuota > 0 {
+		return relayInfo.FinalPreConsumedQuota
+	}
+	return 0
+}
+
 func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage) textQuotaSummary {
 	summary := textQuotaSummary{
 		ModelName:            relayInfo.OriginModelName,
@@ -346,6 +359,26 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		}
 	}
 
+	useEstimatedBilling := false
+	estimatedQuota := 0
+	if originUsage == nil || summary.TotalTokens == 0 {
+		if originUsage == nil {
+			model.RecordChannelNoUsage(relayInfo.ChannelId)
+		}
+		estimatedQuota = estimateQuotaForMissingTextUsage(relayInfo)
+		if estimatedQuota > 0 {
+			useEstimatedBilling = true
+			summary.Quota = estimatedQuota
+			if summary.PromptTokens == 0 {
+				summary.PromptTokens = relayInfo.GetEstimatePromptTokens()
+			}
+			if summary.TotalTokens == 0 {
+				summary.TotalTokens = summary.PromptTokens + summary.CompletionTokens
+			}
+			extraContent = append(extraContent, fmt.Sprintf("使用估算计费 %s", logger.FormatQuota(estimatedQuota)))
+		}
+	}
+
 	if summary.WebSearchCallCount > 0 {
 		extraContent = append(extraContent, fmt.Sprintf("Web Search 调用 %d 次，调用花费 %s", summary.WebSearchCallCount, decimal.NewFromFloat(summary.WebSearchPrice).Mul(decimal.NewFromInt(int64(summary.WebSearchCallCount))).Div(decimal.NewFromInt(1000)).Mul(decimal.NewFromFloat(summary.GroupRatio)).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).String()))
 	}
@@ -362,7 +395,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		extraContent = append(extraContent, fmt.Sprintf("Image Generation Call 花费 %s", decimal.NewFromFloat(summary.ImageGenerationCallPrice).Mul(decimal.NewFromFloat(summary.GroupRatio)).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).String()))
 	}
 
-	if summary.TotalTokens == 0 {
+	if summary.TotalTokens == 0 && summary.Quota == 0 {
 		extraContent = append(extraContent, "上游没有返回计费信息，无法扣费（可能是上游超时）")
 		logger.LogError(ctx, fmt.Sprintf("total tokens is 0, cannot consume quota, userId %d, channelId %d, tokenId %d, model %s， pre-consumed quota %d", relayInfo.UserId, relayInfo.ChannelId, relayInfo.TokenId, summary.ModelName, relayInfo.FinalPreConsumedQuota))
 	} else {
@@ -400,6 +433,12 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 	if adminRejectReason != "" {
 		other["reject_reason"] = adminRejectReason
+	}
+	if useEstimatedBilling {
+		other["use_estimate"] = true
+		other["estimated_quota"] = estimatedQuota
+		other["quota_diff"] = estimatedQuota - relayInfo.FinalPreConsumedQuota
+		other["missing_usage"] = originUsage == nil
 	}
 	if summary.ImageTokens != 0 {
 		other["image"] = true

@@ -1,0 +1,40 @@
+# Deep Interview Context Snapshot: usage-logs-split-consume-other
+
+- Task statement: Split usage logs into consumer/consumption logs and other logs. Consumption logs query only consume type; other logs query non-consume types. Prioritize filters.
+- Desired outcome: Clarify whether this is a navigation/page split, tab split, or filter preset split before implementation.
+- Stated solution: “将使用日志拆分为消费日志和其他日志；1. 消费日志只查类型为消耗的；2. 其他日志则查询类型为非消耗的；同时优先筛选项”.
+- Probable intent hypothesis: Reduce common-log noise by separating billing/consume records from management/system/error/refund/login/top-up records, and make high-frequency filters easier to access.
+- Known facts/evidence:
+  - `web/default/src/features/usage-logs/section-registry.tsx` currently defines sections: `common`, `drawing`, `task`; default is `common` with title `Common Logs`.
+  - `web/default/src/features/usage-logs/constants.ts` has `LOG_TYPE_ENUM.CONSUME = 2` and type labels including Top-up, Consume, Manage, System, Error, Refund, Login.
+  - `web/default/src/features/usage-logs/lib/utils.ts` builds common-log API params with a single `type` numeric query parameter; there is no current “not type” parameter observed in frontend.
+  - `web/default/src/features/usage-logs/components/common-logs-filter-bar.tsx` controls common log filters; recent UI includes date quick filters, model/provider dropdown, group dropdown, type dropdown, OpenAI/Anthropic quick model filters.
+  - `web/default/src/features/usage-logs/components/usage-logs-table.tsx` renders `CommonLogsFilterBar` for `logCategory === 'common'`, otherwise task filters.
+- Constraints:
+  - Frontend package manager is Bun.
+  - Preserve existing AGENTS project rules and protected identifiers.
+  - User invoked `$deep-interview`; no direct implementation during interview.
+- Unknowns/open questions:
+  - Whether split should be new sidebar/routes, tabs inside current common logs, or only default filter presets.
+  - How “other logs query non-consume” should be implemented if backend only supports single include `type` filter.
+  - Whether type dropdown should be hidden/disabled in consumption/other views.
+  - Whether stats should follow split semantics.
+  - Meaning of “优先筛选项”: exact filter order and which filters count as priority.
+- Decision-boundary unknowns:
+  - Whether backend API contract changes are allowed to support `exclude_type`/multi-type query.
+  - Whether existing `/usage-logs/common` URL should remain and what it should display.
+  - Whether “其他日志” includes top-up/refund/error/login/system/manage and unknown, or excludes some.
+- Likely codebase touchpoints:
+  - `web/default/src/features/usage-logs/section-registry.tsx`
+  - `web/default/src/features/usage-logs/index.tsx`
+  - `web/default/src/features/usage-logs/components/usage-logs-table.tsx`
+  - `web/default/src/features/usage-logs/components/common-logs-filter-bar.tsx`
+  - `web/default/src/features/usage-logs/lib/utils.ts`
+  - possibly backend log list API/controller if non-consume filtering cannot be expressed with current API.
+- Relevant repo docs/rules/context inspected:
+  - `AGENTS.md` from user message/project context.
+  - `/Users/libo/.codex/skills/deep-interview/SKILL.md`.
+  - Existing `.omx/context/packyapi-console-ui-redesign-20260625T075002Z.md` and `.omx/specs/deep-interview-packyapi-console-ui-redesign.md` listed but not semantically reused for this task.
+- Terminology or doc/code conflicts found:
+  - User says “使用日志”; code route/domain uses `usage-logs`; page title uses `Common Logs` for current common API logs. Need canonical naming decision for new sections.
+- Prompt-safe initial-context summary status: not_needed.

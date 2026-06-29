@@ -92,7 +92,7 @@ func (p *GenericOAuthProvider) ExchangeToken(ctx context.Context, code string, c
 		return nil, NewOAuthError(i18n.MsgOAuthInvalidCode, nil)
 	}
 
-	logger.LogDebug(ctx, "[OAuth-Generic-%s] ExchangeToken: code=%s...", p.config.Slug, code[:min(len(code), 10)])
+	logger.LogDebug(ctx, "[OAuth-Generic-%s] ExchangeToken: code_present=%t", p.config.Slug, code != "")
 
 	redirectUri := fmt.Sprintf("%s/oauth/%s", system_setting.ServerAddress, p.config.Slug)
 	values := url.Values{}
@@ -115,6 +115,11 @@ func (p *GenericOAuthProvider) ExchangeToken(ctx context.Context, code string, c
 		values.Set("client_secret", p.config.ClientSecret)
 	}
 
+	if err := validateOAuthEndpointURL(p.config.TokenEndpoint); err != nil {
+		logger.LogError(ctx, fmt.Sprintf("[OAuth-Generic-%s] token endpoint blocked: %s", p.config.Slug, err.Error()))
+		return nil, NewOAuthErrorWithRaw(i18n.MsgOAuthConnectFailed, map[string]any{"Provider": p.config.Name}, "token endpoint blocked")
+	}
+
 	req, err = http.NewRequestWithContext(ctx, "POST", p.config.TokenEndpoint, strings.NewReader(values.Encode()))
 	if err != nil {
 		return nil, err
@@ -132,7 +137,8 @@ func (p *GenericOAuthProvider) ExchangeToken(ctx context.Context, code string, c
 		p.config.Slug, p.config.TokenEndpoint, redirectUri, authStyle)
 
 	client := http.Client{
-		Timeout: 20 * time.Second,
+		Timeout:       20 * time.Second,
+		CheckRedirect: validateOAuthRedirect,
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -150,7 +156,7 @@ func (p *GenericOAuthProvider) ExchangeToken(ctx context.Context, code string, c
 	}
 
 	bodyStr := string(body)
-	logger.LogDebug(ctx, "[OAuth-Generic-%s] ExchangeToken response body: %s", p.config.Slug, bodyStr[:min(len(bodyStr), 500)])
+	logger.LogDebug(ctx, "[OAuth-Generic-%s] ExchangeToken response parsed: bytes=%d", p.config.Slug, len(body))
 
 	// Try to parse as JSON first
 	var tokenResponse struct {
@@ -202,6 +208,11 @@ func (p *GenericOAuthProvider) ExchangeToken(ctx context.Context, code string, c
 func (p *GenericOAuthProvider) GetUserInfo(ctx context.Context, token *OAuthToken) (*OAuthUser, error) {
 	logger.LogDebug(ctx, "[OAuth-Generic-%s] GetUserInfo: fetching user info from %s", p.config.Slug, p.config.UserInfoEndpoint)
 
+	if err := validateOAuthEndpointURL(p.config.UserInfoEndpoint); err != nil {
+		logger.LogError(ctx, fmt.Sprintf("[OAuth-Generic-%s] userinfo endpoint blocked: %s", p.config.Slug, err.Error()))
+		return nil, NewOAuthErrorWithRaw(i18n.MsgOAuthConnectFailed, map[string]any{"Provider": p.config.Name}, "userinfo endpoint blocked")
+	}
+
 	req, err := http.NewRequestWithContext(ctx, "GET", p.config.UserInfoEndpoint, nil)
 	if err != nil {
 		return nil, err
@@ -213,7 +224,8 @@ func (p *GenericOAuthProvider) GetUserInfo(ctx context.Context, token *OAuthToke
 	req.Header.Set("Accept", "application/json")
 
 	client := http.Client{
-		Timeout: 20 * time.Second,
+		Timeout:       20 * time.Second,
+		CheckRedirect: validateOAuthRedirect,
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -236,7 +248,7 @@ func (p *GenericOAuthProvider) GetUserInfo(ctx context.Context, token *OAuthToke
 	}
 
 	bodyStr := string(body)
-	logger.LogDebug(ctx, "[OAuth-Generic-%s] GetUserInfo response body: %s", p.config.Slug, bodyStr[:min(len(bodyStr), 500)])
+	logger.LogDebug(ctx, "[OAuth-Generic-%s] GetUserInfo response parsed: bytes=%d", p.config.Slug, len(body))
 
 	// Extract fields using gjson (supports JSONPath-like syntax)
 	userId := gjson.Get(bodyStr, p.config.UserIdField).String()
@@ -260,8 +272,8 @@ func (p *GenericOAuthProvider) GetUserInfo(ctx context.Context, token *OAuthToke
 		return nil, NewOAuthError(i18n.MsgOAuthUserInfoEmpty, map[string]any{"Provider": p.config.Name})
 	}
 
-	logger.LogDebug(ctx, "[OAuth-Generic-%s] GetUserInfo success: id=%s, username=%s, name=%s, email=%s",
-		p.config.Slug, userId, username, displayName, email)
+	logger.LogDebug(ctx, "[OAuth-Generic-%s] GetUserInfo success: user_id_present=%t username_present=%t display_name_present=%t email_present=%t",
+		p.config.Slug, userId != "", username != "", displayName != "", email != "")
 
 	policyRaw := strings.TrimSpace(p.config.AccessPolicy)
 	if policyRaw != "" {
@@ -288,6 +300,32 @@ func (p *GenericOAuthProvider) GetUserInfo(ctx context.Context, token *OAuthToke
 			"provider": p.config.Slug,
 		},
 	}, nil
+}
+
+func validateOAuthRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("stopped after 10 redirects")
+	}
+	urlStr := req.URL.String()
+	if err := validateOAuthEndpointURL(urlStr); err != nil {
+		return fmt.Errorf("redirect to %s blocked: %w", urlStr, err)
+	}
+	return nil
+}
+
+func validateOAuthEndpointURL(endpoint string) error {
+	fetchSetting := system_setting.GetFetchSetting()
+	return common.ValidateURLWithFetchSetting(
+		endpoint,
+		fetchSetting.EnableSSRFProtection,
+		fetchSetting.AllowPrivateIp,
+		fetchSetting.DomainFilterMode,
+		fetchSetting.IpFilterMode,
+		fetchSetting.DomainList,
+		fetchSetting.IpList,
+		fetchSetting.AllowedPorts,
+		fetchSetting.ApplyIPFilterForDomain,
+	)
 }
 
 func (p *GenericOAuthProvider) IsUserIDTaken(providerUserID string) bool {

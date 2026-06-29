@@ -4,6 +4,8 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/andybalholm/brotli"
@@ -35,6 +37,13 @@ func DecompressRequestMiddleware() gin.HandlerFunc {
 		maxBytes := int64(maxMB) << 20
 
 		origBody := c.Request.Body
+		originalEncoding := strings.TrimSpace(c.GetHeader("Content-Encoding"))
+		if originalEncoding != "" {
+			c.Request.Header.Set("X-Original-Content-Encoding", originalEncoding)
+		}
+		if c.Request.ContentLength > 0 {
+			c.Request.Header.Set("X-Original-Content-Length", strconv.FormatInt(c.Request.ContentLength, 10))
+		}
 		wrapMaxBytes := func(body io.ReadCloser) io.ReadCloser {
 			return http.MaxBytesReader(c.Writer, body, maxBytes)
 		}

@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "team_name": "read-only-system-only-commerci",
+  "updated_at": "2026-06-28T02:39:31.830Z",
+  "runtime_commits_are_scaffolding": true,
+  "entries": [
+    {
+      "recorded_at": "2026-06-28T02:39:31.827Z",
+      "operation": "shutdown_merge",
+      "worker_name": "worker-1",
+      "task_id": "1",
+      "status": "conflict",
+      "operational_commit": null,
+      "source_commit": "f6399e6f83d188c4c09bdd03e49a0a5c8d4c8760",
+      "leader_head_before": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_after": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "worktree_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-1",
+      "report_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-1/.omx/diff.md",
+      "detail": "error: The following untracked working tree files would be overwritten by merge:\n\t.omx/team-audits/commercial-readiness/reliability.md\n\t.omx/team-audits/commercial-readiness/security.md\nPlease move or remove them before you merge.\nAborting"
+    },
+    {
+      "recorded_at": "2026-06-28T02:39:31.827Z",
+      "operation": "shutdown_merge",
+      "worker_name": "worker-2",
+      "task_id": "2",
+      "status": "noop",
+      "operational_commit": null,
+      "source_commit": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_before": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_after": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "worktree_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-2",
+      "report_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-2/.omx/diff.md",
+      "detail": "source already reachable from leader HEAD"
+    },
+    {
+      "recorded_at": "2026-06-28T02:39:31.827Z",
+      "operation": "shutdown_merge",
+      "worker_name": "worker-3",
+      "task_id": "3",
+      "status": "noop",
+      "operational_commit": null,
+      "source_commit": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_before": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_after": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "worktree_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-3",
+      "report_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-3/.omx/diff.md",
+      "detail": "source already reachable from leader HEAD"
+    },
+    {
+      "recorded_at": "2026-06-28T02:39:31.827Z",
+      "operation": "shutdown_merge",
+      "worker_name": "worker-4",
+      "task_id": "4",
+      "status": "noop",
+      "operational_commit": null,
+      "source_commit": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_before": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "leader_head_after": "9b9b19e9d2b42d1ddeaf72ba8b41c692c8d1caab",
+      "worktree_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-4",
+      "report_path": "/Users/libo/Work/projects/code/tools/new-api-team-audit-worktree/.omx/team/read-only-system-only-795b0e7a/worktrees/worker-4/.omx/diff.md",
+      "detail": "source already reachable from leader HEAD"
+    }
+  ]
+}

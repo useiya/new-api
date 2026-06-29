@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { z } from 'zod'
+import type { AdminPermissionMatrix } from '@/lib/admin-permissions'
 
 // ============================================================================
 // User Schema & Types
@@ -57,6 +58,11 @@ export const userSchema = z.object({
   last_login_at: z.number().optional(),
   DeletedAt: z.any().nullable().optional(),
   remark: z.string().optional(),
+<<<<<<< HEAD
+  max_concurrent_requests: z.number().nullish(),
+=======
+  admin_permissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 })
 export type User = z.infer<typeof userSchema>
 
@@ -91,7 +97,10 @@ export interface GetUsersResponse {
 
 export interface SearchUsersParams {
   keyword?: string
+  user_id?: string
   group?: string
+  role?: string
+  status?: string
   p?: number
   page_size?: number
 }
@@ -104,6 +113,11 @@ export interface UserFormData {
   quota?: number // Only used when updating user
   group?: string // Only used when updating user
   remark?: string // Only used when updating user
+<<<<<<< HEAD
+  max_concurrent_requests?: number | null
+=======
+  admin_permissions?: AdminPermissionMatrix
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 }
 
 export type ManageUserAction =
@@ -127,4 +141,9 @@ export interface ManageUserQuotaPayload {
 // Dialog Types
 // ============================================================================
 
-export type UsersDialogType = 'create' | 'update' | 'delete'
+export type UsersDialogType =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'details'
+  | 'quota'

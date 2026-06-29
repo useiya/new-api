@@ -40,6 +40,7 @@ import {
   buildAssertionResult,
   isPasskeySupported,
 } from '../../helpers';
+import { encryptPassword } from '../../helpers/password';
 import Turnstile from 'react-turnstile';
 import {
   Button,
@@ -228,11 +229,14 @@ const LoginForm = () => {
     setLoginLoading(true);
     try {
       if (username && password) {
+        // 暂时禁用密码加密
+        // const encryptedPassword = await encryptPassword(password);
+
         const res = await API.post(
           `/api/user/login?turnstile=${turnstileToken}`,
           {
             username,
-            password,
+            password, // 明文密码
           },
         );
         const { success, message, data } = res.data;
@@ -947,7 +951,7 @@ const LoginForm = () => {
   };
 
   return (
-    <div className='relative overflow-hidden bg-gray-100 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8'>
+    <div className='classic-page-fill relative overflow-hidden bg-gray-100 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8'>
       {/* 背景模糊晕染球 */}
       <div
         className='blur-ball blur-ball-indigo'

@@ -17,39 +17,43 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
-  LayoutDashboard,
   Activity,
-  Key,
-  FileText,
-  Wallet,
   Box,
-  Users,
+  CreditCard,
+  FileText,
+  FlaskConical,
+  Key,
+  LayoutDashboard,
+  ListTodo,
+  MessageSquare,
+  Radio,
+<<<<<<< HEAD
+  RadioTower,
+  ReceiptText,
+  Server,
+=======
+  ServerCog,
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+  Settings,
   Ticket,
   User,
-  Command,
-  Radio,
-  FlaskConical,
-  MessageSquare,
-  CreditCard,
-  ListTodo,
-  Settings,
+  Users,
+  Wallet,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { WORKSPACE_IDS } from '@/components/layout/lib/workspace-registry'
+import { ROLE } from '@/lib/roles'
 import { type SidebarData } from '@/components/layout/types'
 
+/**
+ * Root navigation groups for the application sidebar.
+ *
+ * These are shown when the URL does not match any nested sidebar view
+ * registered in `layout/lib/sidebar-view-registry.ts`.
+ */
 export function useSidebarData(): SidebarData {
   const { t } = useTranslation()
 
   return {
-    workspaces: [
-      {
-        id: WORKSPACE_IDS.DEFAULT,
-        name: '', // Dynamically fetches system name
-        logo: Command,
-        plan: '', // Dynamically fetches system version
-      },
-    ],
     navGroups: [
       {
         id: 'chat',
@@ -87,8 +91,13 @@ export function useSidebarData(): SidebarData {
             icon: Key,
           },
           {
-            title: t('Usage Logs'),
+            title: t('Consume Logs'),
             url: '/usage-logs/common',
+            icon: ReceiptText,
+          },
+          {
+            title: t('Other Logs'),
+            url: '/usage-logs/other',
             icon: FileText,
           },
           {
@@ -121,6 +130,16 @@ export function useSidebarData(): SidebarData {
         title: t('Admin'),
         items: [
           {
+            title: t('Channel Status'),
+            url: '/channel-status',
+            icon: RadioTower,
+          },
+          {
+            title: t('Realtime Stats'),
+            url: '/realtime-stats',
+            icon: Server,
+          },
+          {
             title: t('Channels'),
             url: '/channels',
             icon: Radio,
@@ -141,9 +160,15 @@ export function useSidebarData(): SidebarData {
             icon: Ticket,
           },
           {
-            title: t('Subscription Management'),
+            title: t('Subscriptions'),
             url: '/subscriptions',
             icon: CreditCard,
+          },
+          {
+            title: t('System Info'),
+            url: '/system-info',
+            icon: ServerCog,
+            requiredRole: ROLE.SUPER_ADMIN,
           },
           {
             title: t('System Settings'),

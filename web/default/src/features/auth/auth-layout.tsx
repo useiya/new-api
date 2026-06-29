@@ -30,31 +30,50 @@ export function AuthLayout({ children }: AuthLayoutProps) {
   const { systemName, logo, loading } = useSystemConfig()
 
   return (
-    <div className='relative grid h-svh max-w-none'>
+    <div className='from-background via-background to-muted/40 relative min-h-svh bg-linear-to-b'>
       <Link
         to='/'
-        className='absolute top-4 left-4 z-10 flex items-center gap-2 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
+        className='absolute top-5 left-5 z-10 flex items-center gap-2.5 rounded-lg px-1.5 py-1 transition-opacity hover:opacity-80 sm:top-8 sm:left-8'
       >
-        <div className='relative h-8 w-8'>
+        <div className='relative h-8 w-8 overflow-hidden rounded-lg border'>
           {loading ? (
-            <Skeleton className='absolute inset-0 rounded-full' />
+            <Skeleton className='absolute inset-0 rounded-lg' />
           ) : (
             <img
               src={logo}
               alt={t('Logo')}
-              className='h-8 w-8 rounded-full object-cover'
+              className='h-8 w-8 rounded-lg object-cover'
             />
           )}
         </div>
         {loading ? (
           <Skeleton className='h-6 w-24' />
         ) : (
-          <h1 className='text-xl font-medium'>{systemName}</h1>
+          <h1 className='text-base font-semibold tracking-tight sm:text-lg'>
+            {systemName}
+          </h1>
         )}
       </Link>
-      <div className='container flex items-center pt-16 sm:pt-0'>
-        <div className='mx-auto flex w-full flex-col justify-center space-y-2 px-4 py-8 sm:w-[480px] sm:p-8'>
-          {children}
+      <div className='container flex min-h-svh items-center justify-center px-4 py-20 sm:px-6'>
+        <div className='grid w-full max-w-5xl gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(420px,0.8fr)] lg:items-center'>
+          <div className='hidden lg:block'>
+            <div className='space-y-5'>
+              <p className='text-primary text-[11px] font-semibold tracking-[0.18em] uppercase'>
+                {t('Unified AI gateway')}
+              </p>
+              <h2 className='max-w-xl text-4xl font-semibold tracking-tight text-balance'>
+                {t('One calm control plane for models, quota, and access.')}
+              </h2>
+              <p className='text-muted-foreground max-w-xl text-sm leading-7'>
+                {t(
+                  'Use the same account surface to manage credentials, billing, notifications, and security without leaving the workflow.'
+                )}
+              </p>
+            </div>
+          </div>
+          <div className='console-panel mx-auto w-full max-w-[460px] px-5 py-6 sm:px-7 sm:py-8'>
+            {children}
+          </div>
         </div>
       </div>
     </div>

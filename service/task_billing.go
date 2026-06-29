@@ -70,13 +70,13 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo) {
 
 // resolveTokenKey 通过 TokenId 运行时获取令牌 Key（用于 Redis 缓存操作）。
 // 如果令牌已被删除或查询失败，返回空字符串。
-func resolveTokenKey(ctx context.Context, tokenId int, taskID string) string {
+func resolveTokenKey(ctx context.Context, tokenId int, taskID string) (string, error) {
 	token, err := model.GetTokenById(tokenId)
 	if err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("获取令牌 key 失败 (tokenId=%d, task=%s): %s", tokenId, taskID, err.Error()))
-		return ""
+		return "", err
 	}
-	return token.Key
+	return token.Key, nil
 }
 
 // taskIsSubscription 判断任务是否通过订阅计费。
@@ -97,15 +97,17 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 
 // taskAdjustTokenQuota 调整任务的令牌额度，delta > 0 表示扣费，delta < 0 表示退还。
 // 需要通过 resolveTokenKey 运行时获取 key（不从 PrivateData 中读取）。
-func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
+func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) error {
 	if task.PrivateData.TokenId <= 0 || delta == 0 {
-		return
+		return nil
 	}
-	tokenKey := resolveTokenKey(ctx, task.PrivateData.TokenId, task.TaskID)
+	tokenKey, err := resolveTokenKey(ctx, task.PrivateData.TokenId, task.TaskID)
 	if tokenKey == "" {
-		return
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("empty token key for tokenId=%d", task.PrivateData.TokenId)
 	}
-	var err error
 	if delta > 0 {
 		err = model.DecreaseTokenQuota(task.PrivateData.TokenId, tokenKey, delta)
 	} else {
@@ -114,6 +116,7 @@ func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
 	if err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("调整令牌额度失败 (delta=%d, task=%s): %s", delta, task.TaskID, err.Error()))
 	}
+	return err
 }
 
 // taskBillingOther 从 task 的 BillingContext 构建日志 Other 字段。
@@ -147,6 +150,33 @@ func taskModelName(task *model.Task) string {
 	return task.Properties.OriginModelName
 }
 
+func recordTaskBillingIncident(ctx context.Context, task *model.Task, operation string, delta int, err error) {
+	if task == nil || err == nil {
+		return
+	}
+	logger.LogError(ctx, fmt.Sprintf("异步任务账务部分失败 operation=%s task=%s delta=%d error=%s", operation, task.TaskID, delta, err.Error()))
+	other := taskBillingOther(task)
+	other["task_id"] = task.TaskID
+	other["operation"] = operation
+	other["delta"] = delta
+	other["error"] = err.Error()
+	other["billing_source"] = task.PrivateData.BillingSource
+	if task.PrivateData.SubscriptionId > 0 {
+		other["subscription_id"] = task.PrivateData.SubscriptionId
+	}
+	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
+		UserId:    task.UserId,
+		LogType:   model.LogTypeError,
+		Content:   "异步任务账务部分失败，请人工核对",
+		ChannelId: task.ChannelId,
+		ModelName: taskModelName(task),
+		Quota:     0,
+		TokenId:   task.PrivateData.TokenId,
+		Group:     task.Group,
+		Other:     other,
+	})
+}
+
 // RefundTaskQuota 统一的任务失败退款逻辑。
 // 当异步任务失败时，将预扣的 quota 退还给用户（支持钱包和订阅），并退还令牌额度。
 func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) {
@@ -162,7 +192,9 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) {
 	}
 
 	// 2. 退还令牌额度
-	taskAdjustTokenQuota(ctx, task, -quota)
+	if err := taskAdjustTokenQuota(ctx, task, -quota); err != nil {
+		recordTaskBillingIncident(ctx, task, "refund_token_quota", -quota, err)
+	}
 
 	// 3. 记录日志
 	other := taskBillingOther(task)
@@ -212,9 +244,16 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	}
 
 	// 调整令牌额度
-	taskAdjustTokenQuota(ctx, task, quotaDelta)
+	if err := taskAdjustTokenQuota(ctx, task, quotaDelta); err != nil {
+		recordTaskBillingIncident(ctx, task, "settle_token_quota", quotaDelta, err)
+	}
 
 	task.Quota = actualQuota
+	if task.ID > 0 {
+		if err := model.DB.Model(&model.Task{}).Where("id = ?", task.ID).Update("quota", actualQuota).Error; err != nil {
+			recordTaskBillingIncident(ctx, task, "persist_task_quota", quotaDelta, err)
+		}
+	}
 
 	var logType int
 	var logQuota int
@@ -241,6 +280,7 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		TokenId:   task.PrivateData.TokenId,
 		Group:     task.Group,
 		Other:     other,
+		NodeName:  task.PrivateData.NodeName,
 	})
 }
 

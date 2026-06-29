@@ -13,11 +13,17 @@ import (
 func SetRelayRouter(router *gin.Engine) {
 	router.Use(middleware.CORS())
 	router.Use(middleware.DecompressRequestMiddleware())
+	router.Use(middleware.CompressedRequestGuard())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())
 	// https://platform.openai.com/docs/api-reference/introduction
 	modelsRouter := router.Group("/v1/models")
 	modelsRouter.Use(middleware.RouteTag("relay"))
+	modelsRouter.Use(middleware.AttackModeGuard())
+	modelsRouter.Use(middleware.RelayRequestBodyLimit())
+	modelsRouter.Use(middleware.RelayResponseBodyLimit())
+	modelsRouter.Use(middleware.GlobalRelayRateLimit())
+	modelsRouter.Use(middleware.RelayRouteClassRateLimit())
 	modelsRouter.Use(middleware.TokenAuth())
 	{
 		modelsRouter.GET("", func(c *gin.Context) {
@@ -43,6 +49,11 @@ func SetRelayRouter(router *gin.Engine) {
 
 	geminiRouter := router.Group("/v1beta/models")
 	geminiRouter.Use(middleware.RouteTag("relay"))
+	geminiRouter.Use(middleware.AttackModeGuard())
+	geminiRouter.Use(middleware.RelayRequestBodyLimit())
+	geminiRouter.Use(middleware.RelayResponseBodyLimit())
+	geminiRouter.Use(middleware.GlobalRelayRateLimit())
+	geminiRouter.Use(middleware.RelayRouteClassRateLimit())
 	geminiRouter.Use(middleware.TokenAuth())
 	{
 		geminiRouter.GET("", func(c *gin.Context) {
@@ -52,6 +63,11 @@ func SetRelayRouter(router *gin.Engine) {
 
 	geminiCompatibleRouter := router.Group("/v1beta/openai/models")
 	geminiCompatibleRouter.Use(middleware.RouteTag("relay"))
+	geminiCompatibleRouter.Use(middleware.AttackModeGuard())
+	geminiCompatibleRouter.Use(middleware.RelayRequestBodyLimit())
+	geminiCompatibleRouter.Use(middleware.RelayResponseBodyLimit())
+	geminiCompatibleRouter.Use(middleware.GlobalRelayRateLimit())
+	geminiCompatibleRouter.Use(middleware.RelayRouteClassRateLimit())
 	geminiCompatibleRouter.Use(middleware.TokenAuth())
 	{
 		geminiCompatibleRouter.GET("", func(c *gin.Context) {
@@ -62,15 +78,22 @@ func SetRelayRouter(router *gin.Engine) {
 	playgroundRouter := router.Group("/pg")
 	playgroundRouter.Use(middleware.RouteTag("relay"))
 	playgroundRouter.Use(middleware.SystemPerformanceCheck())
-	playgroundRouter.Use(middleware.UserAuth(), middleware.Distribute())
+	playgroundRouter.Use(middleware.UserAuth(), middleware.UserConcurrentLimit(), middleware.Distribute())
 	{
 		playgroundRouter.POST("/chat/completions", controller.Playground)
 	}
 	relayV1Router := router.Group("/v1")
 	relayV1Router.Use(middleware.RouteTag("relay"))
 	relayV1Router.Use(middleware.SystemPerformanceCheck())
+	relayV1Router.Use(middleware.AttackModeGuard())
+	relayV1Router.Use(middleware.RelayRequestBodyLimit())
+	relayV1Router.Use(middleware.RelayResponseBodyLimit())
+	relayV1Router.Use(middleware.GlobalRelayRateLimit())
+	relayV1Router.Use(middleware.RelayRouteClassRateLimit())
 	relayV1Router.Use(middleware.TokenAuth())
+	relayV1Router.Use(middleware.UserConcurrentLimit()) // 用户并发控制
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
+	relayV1Router.Use(middleware.RelayActiveConnectionLimit())
 	{
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")
@@ -168,18 +191,33 @@ func SetRelayRouter(router *gin.Engine) {
 	relayMjRouter := router.Group("/mj")
 	relayMjRouter.Use(middleware.RouteTag("relay"))
 	relayMjRouter.Use(middleware.SystemPerformanceCheck())
+	relayMjRouter.Use(middleware.AttackModeGuard())
+	relayMjRouter.Use(middleware.RelayRequestBodyLimit())
+	relayMjRouter.Use(middleware.RelayResponseBodyLimit())
+	relayMjRouter.Use(middleware.GlobalRelayRateLimit())
+	relayMjRouter.Use(middleware.RelayRouteClassRateLimit())
 	registerMjRouterGroup(relayMjRouter)
 
 	relayMjModeRouter := router.Group("/:mode/mj")
 	relayMjModeRouter.Use(middleware.RouteTag("relay"))
 	relayMjModeRouter.Use(middleware.SystemPerformanceCheck())
+	relayMjModeRouter.Use(middleware.AttackModeGuard())
+	relayMjModeRouter.Use(middleware.RelayRequestBodyLimit())
+	relayMjModeRouter.Use(middleware.RelayResponseBodyLimit())
+	relayMjModeRouter.Use(middleware.GlobalRelayRateLimit())
+	relayMjModeRouter.Use(middleware.RelayRouteClassRateLimit())
 	registerMjRouterGroup(relayMjModeRouter)
 	//relayMjRouter.Use()
 
 	relaySunoRouter := router.Group("/suno")
 	relaySunoRouter.Use(middleware.RouteTag("relay"))
 	relaySunoRouter.Use(middleware.SystemPerformanceCheck())
-	relaySunoRouter.Use(middleware.TokenAuth(), middleware.Distribute())
+	relaySunoRouter.Use(middleware.AttackModeGuard())
+	relaySunoRouter.Use(middleware.RelayRequestBodyLimit())
+	relaySunoRouter.Use(middleware.RelayResponseBodyLimit())
+	relaySunoRouter.Use(middleware.GlobalRelayRateLimit())
+	relaySunoRouter.Use(middleware.RelayRouteClassRateLimit())
+	relaySunoRouter.Use(middleware.TokenAuth(), middleware.UserConcurrentLimit(), middleware.RelayActiveConnectionLimit(), middleware.Distribute())
 	{
 		relaySunoRouter.POST("/submit/:action", controller.RelayTask)
 		relaySunoRouter.POST("/fetch", controller.RelayTaskFetch)
@@ -189,8 +227,15 @@ func SetRelayRouter(router *gin.Engine) {
 	relayGeminiRouter := router.Group("/v1beta")
 	relayGeminiRouter.Use(middleware.RouteTag("relay"))
 	relayGeminiRouter.Use(middleware.SystemPerformanceCheck())
+	relayGeminiRouter.Use(middleware.AttackModeGuard())
+	relayGeminiRouter.Use(middleware.RelayRequestBodyLimit())
+	relayGeminiRouter.Use(middleware.RelayResponseBodyLimit())
+	relayGeminiRouter.Use(middleware.GlobalRelayRateLimit())
+	relayGeminiRouter.Use(middleware.RelayRouteClassRateLimit())
 	relayGeminiRouter.Use(middleware.TokenAuth())
+	relayGeminiRouter.Use(middleware.UserConcurrentLimit())
 	relayGeminiRouter.Use(middleware.ModelRequestRateLimit())
+	relayGeminiRouter.Use(middleware.RelayActiveConnectionLimit())
 	relayGeminiRouter.Use(middleware.Distribute())
 	{
 		// Gemini API 路径格式: /v1beta/models/{model_name}:{action}
@@ -202,7 +247,7 @@ func SetRelayRouter(router *gin.Engine) {
 
 func registerMjRouterGroup(relayMjRouter *gin.RouterGroup) {
 	relayMjRouter.GET("/image/:id", relay.RelayMidjourneyImage)
-	relayMjRouter.Use(middleware.TokenAuth(), middleware.Distribute())
+	relayMjRouter.Use(middleware.TokenAuth(), middleware.UserConcurrentLimit(), middleware.RelayActiveConnectionLimit(), middleware.Distribute())
 	{
 		relayMjRouter.POST("/submit/action", controller.RelayMidjourney)
 		relayMjRouter.POST("/submit/shorten", controller.RelayMidjourney)

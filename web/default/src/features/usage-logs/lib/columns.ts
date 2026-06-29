@@ -27,20 +27,23 @@ import type { LogCategory } from '../types'
 
 /**
  * Get column definitions based on log category
- * Returns any[] due to different log types (UsageLog, MidjourneyLog, TaskLog)
+ * Returns any[] due to different log types (UsageLog, MjProxy log, TaskLog)
  */
 export function useColumnsByCategory(
   logCategory: LogCategory,
   isAdmin: boolean
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): ColumnDef<any>[] {
-  const commonColumns = useCommonLogsColumns(isAdmin)
+  const commonColumns = useCommonLogsColumns(isAdmin, 'common')
+  const otherColumns = useCommonLogsColumns(isAdmin, 'other')
   const drawingColumns = useDrawingLogsColumns(isAdmin)
   const taskColumns = useTaskLogsColumns(isAdmin)
 
   switch (logCategory) {
     case 'common':
       return commonColumns
+    case 'other':
+      return otherColumns
     case 'drawing':
       return drawingColumns
     case 'task':

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
 	_ "github.com/QuantumNous/new-api/setting/performance_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -31,6 +33,7 @@ import (
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	_ "net/http/pprof"
 )
@@ -69,11 +72,17 @@ func main() {
 		if err != nil {
 			common.FatalLog("failed to close database: " + err.Error())
 		}
+		// 关闭 GeoIP 数据库
+		middleware.CloseGeoIP()
 	}()
 
 	if common.RedisEnabled {
 		// for compatibility with old versions
 		common.MemoryCacheEnabled = true
+	}
+	if common.RequireRedisForPublicRelay && common.IsProductionLike() && !common.RedisEnabled {
+		common.FatalLog("REQUIRE_REDIS_FOR_PUBLIC_RELAY is enabled but Redis is not configured")
+		return
 	}
 	if common.MemoryCacheEnabled {
 		common.SysLog("memory cache enabled")
@@ -100,6 +109,9 @@ func main() {
 	// 热更新配置
 	go model.SyncOptions(common.SyncFrequency)
 
+	// 周期性重载授权策略，保证多节点/多 master 部署下权限变更能传播到每个实例
+	go authz.StartPolicySync(common.SyncFrequency)
+
 	// 数据看板
 	go model.UpdateQuotaData()
 
@@ -111,15 +123,19 @@ func main() {
 		go controller.AutomaticallyUpdateChannels(frequency)
 	}
 
-	go controller.AutomaticallyTestChannels()
-
 	// Codex credential auto-refresh check every 10 minutes, refresh when expires within 1 day
 	service.StartCodexCredentialAutoRefreshTask()
 
 	// Subscription quota reset task (daily/weekly/monthly/custom)
 	service.StartSubscriptionQuotaResetTask()
 
-	// Wire task polling adaptor factory (breaks service -> relay import cycle)
+	// Report this process as a system instance so the System Info page can show
+	// all currently alive nodes in multi-instance deployments.
+	service.StartSystemInstanceReporter()
+
+	// Wire task polling adaptor factory (breaks service -> relay import cycle).
+	// Must run before the system task runner starts: the async_task_poll handler
+	// calls service.RunTaskPollingOnce, which needs this factory set.
 	service.GetTaskAdaptorFunc = func(platform constant.TaskPlatform) service.TaskPollingAdaptor {
 		a := relay.GetTaskAdaptor(platform)
 		if a == nil {
@@ -128,29 +144,33 @@ func main() {
 		return a
 	}
 
-	// Channel upstream model update check task
-	controller.StartChannelUpstreamModelUpdateTask()
+	// Register the periodic channel test, upstream model update, and async task
+	// polling (Midjourney / Suno / video) jobs as scheduled system tasks
+	// (DB-lease dedup across masters + run history), then start the runner that
+	// schedules and executes them. Master-only execution and the UpdateTask
+	// switch are enforced inside the runner and each handler's Enabled().
+	controller.RegisterScheduledSystemTasks()
+	service.StartSystemTaskRunner()
 
-	if common.IsMasterNode && constant.UpdateTask {
-		gopool.Go(func() {
-			controller.UpdateMidjourneyTaskBulk()
-		})
-		gopool.Go(func() {
-			controller.UpdateTaskBulk()
-		})
-	}
 	if os.Getenv("BATCH_UPDATE_ENABLED") == "true" {
 		common.BatchUpdateEnabled = true
 		common.SysLog("batch update enabled with interval " + strconv.Itoa(common.BatchUpdateInterval) + "s")
 		model.InitBatchUpdater()
 	}
 
+	// pprof 调试接口
 	if os.Getenv("ENABLE_PPROF") == "true" {
+		// 生产环境禁止开启 pprof
+		if common.IsProductionLike() {
+			log.Fatal("ENABLE_PPROF is forbidden in production environment")
+		}
+
+		// 仅监听 localhost，不暴露到公网
 		gopool.Go(func() {
-			log.Println(http.ListenAndServe("0.0.0.0:8005", nil))
+			log.Println(http.ListenAndServe("127.0.0.1:8005", nil))
 		})
 		go common.Monitor()
-		common.SysLog("pprof enabled")
+		common.SysLog("pprof enabled on 127.0.0.1:8005 (localhost only)")
 	}
 
 	err = common.StartPyroScope()
@@ -160,11 +180,27 @@ func main() {
 
 	// Initialize HTTP server
 	server := gin.New()
+	if err := configureTrustedProxies(server); err != nil {
+		common.FatalLog("failed to configure trusted proxies: " + err.Error())
+		return
+	}
+
+	// 初始化 GeoIP 数据库
+	if constant.GeoFilterEnabled {
+		err = middleware.InitGeoIP(constant.GeoIPDatabasePath)
+		if err != nil {
+			common.SysLog(fmt.Sprintf("Warning: Failed to initialize GeoIP database: %v", err))
+			common.SysLog("GeoIP filtering will be disabled")
+			constant.GeoFilterEnabled = false
+		}
+	}
+
 	server.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
 		common.SysLog(fmt.Sprintf("panic detected: %v", err))
+		common.SysLog(fmt.Sprintf("stacktrace from panic: %s", string(debug.Stack())))
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
-				"message": fmt.Sprintf("Panic detected, error: %v. Please submit a issue here: https://github.com/Calcium-Ion/new-api", err),
+				"message": "Internal server error. Please submit an issue here: https://github.com/Calcium-Ion/new-api",
 				"type":    "new_api_panic",
 			},
 		})
@@ -172,22 +208,53 @@ func main() {
 	// This will cause SSE not to work!!!
 	//server.Use(gzip.Gzip(gzip.DefaultCompression))
 	server.Use(middleware.RequestId())
+	server.Use(middleware.GeoFilter())         // IP 地理位置过滤
+	server.Use(middleware.PrometheusMetrics()) // Prometheus 监控
+	server.Use(middleware.SecurityHeaders())   // 添加安全响应头
 	server.Use(middleware.PoweredBy())
 	server.Use(middleware.I18n())
 	middleware.SetUpLogger(server)
 	// Initialize session store
 	store := cookie.NewStore([]byte(common.SessionSecret))
+
+	// Cookie 安全配置
+	// 生产环境强制使用 Secure（仅 HTTPS）
+	isProduction := common.IsProductionLike()
 	store.Options(sessions.Options{
 		Path:     "/",
-		MaxAge:   2592000, // 30 days
-		HttpOnly: true,
-		Secure:   false,
-		SameSite: http.SameSiteStrictMode,
+		MaxAge:   2592000,                 // 30 days
+		HttpOnly: true,                    // 防止 XSS 读取
+		Secure:   isProduction,            // 生产环境仅 HTTPS
+		SameSite: http.SameSiteStrictMode, // 防止 CSRF
 	})
+
+	if isProduction {
+		common.SysLog("Session cookies configured for production (Secure=true)")
+	} else {
+		common.SysLog("Session cookies configured for development (Secure=false)")
+	}
+
+	// 记录安全响应头配置
+	middleware.LogSecurityHeaders()
+
 	server.Use(sessions.Sessions("session", store))
+
+	// 会话超时和并发控制
+	server.Use(middleware.SessionActivityCheck())
+	server.Use(middleware.ConcurrentSessionLimit(5)) // 最多 5 个设备同时登录
+	if common.RedisEnabled {
+		common.SysLog("Session timeout configured: 7 days idle, 30 days absolute, max 5 concurrent sessions")
+	} else {
+		common.SysLog("Session timeout configured: 7 days idle, 30 days absolute; concurrent session limit disabled because Redis is not enabled")
+	}
 
 	InjectUmamiAnalytics()
 	InjectGoogleAnalytics()
+
+	// Prometheus metrics endpoint is root-protected because it exposes
+	// operational traffic and latency details.
+	server.GET("/metrics", middleware.RootAuth(), gin.WrapH(promhttp.Handler()))
+	common.SysLog("Prometheus metrics endpoint enabled at /metrics (root auth required)")
 
 	// 设置路由
 	router.SetRouter(server, router.ThemeAssets{
@@ -204,10 +271,39 @@ func main() {
 	// Log startup success message
 	common.LogStartupSuccess(startTime, port)
 
-	err = server.Run(":" + port)
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           server,
+		ReadHeaderTimeout: time.Duration(common.GetEnvOrDefault("HTTP_READ_HEADER_TIMEOUT_SECONDS", 5)) * time.Second,
+		ReadTimeout:       time.Duration(common.GetEnvOrDefault("HTTP_READ_TIMEOUT_SECONDS", 15)) * time.Second,
+		IdleTimeout:       time.Duration(common.GetEnvOrDefault("HTTP_IDLE_TIMEOUT_SECONDS", 60)) * time.Second,
+		MaxHeaderBytes:    common.GetEnvOrDefault("HTTP_MAX_HEADER_BYTES", 1<<20),
+	}
+	err = srv.ListenAndServe()
 	if err != nil {
 		common.FatalLog("failed to start HTTP server: " + err.Error())
 	}
+}
+
+func configureTrustedProxies(server *gin.Engine) error {
+	trustedProxies := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+	if trustedProxies == "" {
+		common.SysLog("trusted proxies disabled; set TRUSTED_PROXIES when running behind CDN/LB/reverse proxy")
+		return server.SetTrustedProxies(nil)
+	}
+
+	proxies := make([]string, 0)
+	for _, proxy := range strings.Split(trustedProxies, ",") {
+		proxy = strings.TrimSpace(proxy)
+		if proxy != "" {
+			proxies = append(proxies, proxy)
+		}
+	}
+	if len(proxies) == 0 {
+		return server.SetTrustedProxies(nil)
+	}
+	common.SysLog("trusted proxies configured: " + strings.Join(proxies, ","))
+	return server.SetTrustedProxies(proxies)
 }
 
 func InjectUmamiAnalytics() {
@@ -281,6 +377,10 @@ func InitResources() error {
 	err = model.InitDB()
 	if err != nil {
 		common.FatalLog("failed to initialize database: " + err.Error())
+		return err
+	}
+	if err = authz.Init(model.DB); err != nil {
+		common.FatalLog("failed to initialize authorization: " + err.Error())
 		return err
 	}
 

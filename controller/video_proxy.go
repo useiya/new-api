@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,6 +20,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+const videoProxyMaxBytesDefault = 512 * 1024 * 1024
+
+func videoProxyMaxBytes() int64 {
+	if constant.MaxFileDownloadMB > 0 {
+		return int64(constant.MaxFileDownloadMB) * 1024 * 1024
+	}
+	return videoProxyMaxBytesDefault
+}
 
 // videoProxyError returns a standardized OpenAI-style error response.
 func videoProxyError(c *gin.Context, status int, errType, message string) {
@@ -157,6 +167,13 @@ func VideoProxy(c *gin.Context) {
 			fmt.Sprintf("Upstream service returned status %d", resp.StatusCode))
 		return
 	}
+	maxBytes := videoProxyMaxBytes()
+	if resp.ContentLength > maxBytes {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("Video content too large for task %s: %d bytes", taskID, resp.ContentLength))
+		videoProxyError(c, http.StatusBadGateway, "server_error",
+			fmt.Sprintf("Video content exceeds maximum allowed size: %dMB", maxBytes/(1024*1024)))
+		return
+	}
 
 	for key, values := range resp.Header {
 		for _, value := range values {
@@ -166,7 +183,7 @@ func VideoProxy(c *gin.Context) {
 
 	c.Writer.Header().Set("Cache-Control", "public, max-age=86400")
 	c.Writer.WriteHeader(resp.StatusCode)
-	if _, err = io.Copy(c.Writer, resp.Body); err != nil {
+	if _, err = io.Copy(c.Writer, io.LimitReader(resp.Body, maxBytes)); err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("Failed to stream video content: %s", err.Error()))
 	}
 }
@@ -182,6 +199,11 @@ func writeVideoDataURL(c *gin.Context, dataURL string) error {
 	if !strings.HasPrefix(header, "data:") || !strings.Contains(header, ";base64") {
 		return fmt.Errorf("unsupported data url")
 	}
+	payload = strings.TrimSpace(payload)
+	maxBytes := videoProxyMaxBytes()
+	if int64(math.Ceil(float64(len(payload))*3.0/4.0)) > maxBytes {
+		return fmt.Errorf("video data url exceeds maximum allowed size: %dMB", maxBytes/(1024*1024))
+	}
 
 	mimeType := strings.TrimPrefix(header, "data:")
 	mimeType = strings.TrimSuffix(mimeType, ";base64")
@@ -195,6 +217,9 @@ func writeVideoDataURL(c *gin.Context, dataURL string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if int64(len(videoBytes)) > maxBytes {
+		return fmt.Errorf("video data url exceeds maximum allowed size: %dMB", maxBytes/(1024*1024))
 	}
 
 	c.Writer.Header().Set("Content-Type", mimeType)

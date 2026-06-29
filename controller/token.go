@@ -20,6 +20,7 @@ func buildMaskedTokenResponse(token *model.Token) *model.Token {
 	}
 	maskedToken := *token
 	maskedToken.Key = token.GetMaskedKey()
+	maskedToken.MaxConcurrentRequests = nil
 	return &maskedToken
 }
 
@@ -116,26 +117,36 @@ func GetTokenStatus(c *gin.Context) {
 }
 
 func GetTokenUsage(c *gin.Context) {
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"success": false,
-			"message": "No Authorization header",
-		})
-		return
-	}
+	tokenId := c.GetInt("token_id")
+	userId := c.GetInt("id")
+	var (
+		token *model.Token
+		err   error
+	)
+	if tokenId > 0 && userId > 0 {
+		token, err = model.GetTokenByIds(tokenId, userId)
+	} else {
+		authHeader := c.GetHeader("Authorization")
+		if authHeader == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"message": "No Authorization header",
+			})
+			return
+		}
 
-	parts := strings.Split(authHeader, " ")
-	if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"success": false,
-			"message": "Invalid Bearer token",
-		})
-		return
+		parts := strings.Split(authHeader, " ")
+		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"message": "Invalid Bearer token",
+			})
+			return
+		}
+		tokenKey := strings.TrimPrefix(parts[1], "sk-")
+		tokenKeyParts := strings.Split(tokenKey, "-")
+		token, err = model.GetTokenByKey(tokenKeyParts[0], false)
 	}
-	tokenKey := parts[1]
-
-	token, err := model.GetTokenByKey(strings.TrimPrefix(tokenKey, "sk-"), false)
 	if err != nil {
 		common.SysError("failed to get token by key: " + err.Error())
 		common.ApiErrorI18n(c, i18n.MsgTokenGetInfoFailed)
@@ -221,6 +232,7 @@ func AddToken(c *gin.Context) {
 		AllowIps:           token.AllowIps,
 		Group:              token.Group,
 		CrossGroupRetry:    token.CrossGroupRetry,
+		MaxChannelAttempts: token.MaxChannelAttempts,
 	}
 	err = cleanToken.Insert()
 	if err != nil {
@@ -299,6 +311,7 @@ func UpdateToken(c *gin.Context) {
 		cleanToken.AllowIps = token.AllowIps
 		cleanToken.Group = token.Group
 		cleanToken.CrossGroupRetry = token.CrossGroupRetry
+		cleanToken.MaxChannelAttempts = token.MaxChannelAttempts
 	}
 	err = cleanToken.Update()
 	if err != nil {

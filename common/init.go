@@ -54,12 +54,22 @@ func InitEnv() {
 			log.Fatal("Please set SESSION_SECRET to a random string.")
 		} else {
 			SessionSecret = ss
+			// 验证密钥强度
+			ValidateSecret("SESSION_SECRET", SessionSecret)
 		}
 	}
 	if os.Getenv("CRYPTO_SECRET") != "" {
 		CryptoSecret = os.Getenv("CRYPTO_SECRET")
+		// 验证密钥强度
+		ValidateSecret("CRYPTO_SECRET", CryptoSecret)
 	} else {
 		CryptoSecret = SessionSecret
+		log.Println("WARNING: CRYPTO_SECRET not set, using SESSION_SECRET")
+	}
+
+	// 检查两个密钥是否相同
+	if SessionSecret == CryptoSecret {
+		log.Println("WARNING: SESSION_SECRET and CRYPTO_SECRET should be different for better security")
 	}
 	if os.Getenv("SQLITE_PATH") != "" {
 		SQLitePath = os.Getenv("SQLITE_PATH")
@@ -82,9 +92,22 @@ func InitEnv() {
 	DebugEnabled = os.Getenv("DEBUG") == "true"
 	MemoryCacheEnabled = os.Getenv("MEMORY_CACHE_ENABLED") == "true"
 	IsMasterNode = os.Getenv("NODE_TYPE") != "slave"
+<<<<<<< HEAD
 	NodeName = os.Getenv("NODE_NAME")
+
+	// 生产/商用默认环境强制禁止跳过 TLS 验证。仅在明确 local/dev/test 时允许。
+	if IsProductionLike() {
+		if os.Getenv("TLS_INSECURE_SKIP_VERIFY") == "true" {
+			log.Fatal("TLS_INSECURE_SKIP_VERIFY is forbidden in production-like environment")
+		}
+	}
+
+=======
+	initNodeNameIdentity()
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 	TLSInsecureSkipVerify = GetEnvOrDefaultBool("TLS_INSECURE_SKIP_VERIFY", false)
 	if TLSInsecureSkipVerify {
+		log.Println("WARNING: TLS certificate verification is disabled")
 		if tr, ok := http.DefaultTransport.(*http.Transport); ok && tr != nil {
 			if tr.TLSClientConfig != nil {
 				tr.TLSClientConfig.InsecureSkipVerify = true
@@ -93,6 +116,8 @@ func InitEnv() {
 			}
 		}
 	}
+	SMTPStartTLSEnabled = GetEnvOrDefaultBool("SMTP_STARTTLS_ENABLE", GetEnvOrDefaultBool("SMTP_STARTTLS_ENABLED", false))
+	SMTPInsecureSkipVerify = GetEnvOrDefaultBool("SMTP_INSECURE_SKIP_VERIFY", GetEnvOrDefaultBool("SMTP_TLS_INSECURE_SKIP_VERIFY", false))
 
 	// Parse requestInterval and set RequestInterval
 	requestInterval, _ = strconv.Atoi(os.Getenv("POLLING_INTERVAL"))
@@ -102,6 +127,7 @@ func InitEnv() {
 	SyncFrequency = GetEnvOrDefault("SYNC_FREQUENCY", 60)
 	BatchUpdateInterval = GetEnvOrDefault("BATCH_UPDATE_INTERVAL", 5)
 	RelayTimeout = GetEnvOrDefault("RELAY_TIMEOUT", 0)
+	RelayIdleConnTimeout = GetEnvOrDefault("RELAY_IDLE_CONN_TIMEOUT", 90)
 	RelayMaxIdleConns = GetEnvOrDefault("RELAY_MAX_IDLE_CONNS", 500)
 	RelayMaxIdleConnsPerHost = GetEnvOrDefault("RELAY_MAX_IDLE_CONNS_PER_HOST", 100)
 
@@ -111,11 +137,11 @@ func InitEnv() {
 
 	// Initialize rate limit variables
 	GlobalApiRateLimitEnable = GetEnvOrDefaultBool("GLOBAL_API_RATE_LIMIT_ENABLE", true)
-	GlobalApiRateLimitNum = GetEnvOrDefault("GLOBAL_API_RATE_LIMIT", 180)
+	GlobalApiRateLimitNum = GetEnvOrDefault("GLOBAL_API_RATE_LIMIT", 360)
 	GlobalApiRateLimitDuration = int64(GetEnvOrDefault("GLOBAL_API_RATE_LIMIT_DURATION", 180))
 
 	GlobalWebRateLimitEnable = GetEnvOrDefaultBool("GLOBAL_WEB_RATE_LIMIT_ENABLE", true)
-	GlobalWebRateLimitNum = GetEnvOrDefault("GLOBAL_WEB_RATE_LIMIT", 60)
+	GlobalWebRateLimitNum = GetEnvOrDefault("GLOBAL_WEB_RATE_LIMIT", 120)
 	GlobalWebRateLimitDuration = int64(GetEnvOrDefault("GLOBAL_WEB_RATE_LIMIT_DURATION", 180))
 
 	CriticalRateLimitEnable = GetEnvOrDefaultBool("CRITICAL_RATE_LIMIT_ENABLE", true)
@@ -125,6 +151,49 @@ func InitEnv() {
 	SearchRateLimitEnable = GetEnvOrDefaultBool("SEARCH_RATE_LIMIT_ENABLE", true)
 	SearchRateLimitNum = GetEnvOrDefault("SEARCH_RATE_LIMIT", 10)
 	SearchRateLimitDuration = int64(GetEnvOrDefault("SEARCH_RATE_LIMIT_DURATION", 60))
+
+	RelayRateLimitEnabled = GetEnvOrDefaultBool("RELAY_RATE_LIMIT_ENABLE", true)
+	RelayPreAuthRateLimitNum = GetEnvOrDefault("RELAY_PREAUTH_RATE_LIMIT_NUM", 120)
+	RelayPreAuthRateLimitDuration = int64(GetEnvOrDefault("RELAY_PREAUTH_RATE_LIMIT_DURATION", 60))
+	RelayModelsRateLimitNum = GetEnvOrDefault("RELAY_MODELS_RATE_LIMIT_NUM", 60)
+	RelayModelsRateLimitDuration = int64(GetEnvOrDefault("RELAY_MODELS_RATE_LIMIT_DURATION", 60))
+	RelayTextRateLimitNum = GetEnvOrDefault("RELAY_TEXT_RATE_LIMIT_NUM", 60)
+	RelayTextRateLimitDuration = int64(GetEnvOrDefault("RELAY_TEXT_RATE_LIMIT_DURATION", 60))
+	RelayEmbeddingRateLimitNum = GetEnvOrDefault("RELAY_EMBEDDING_RATE_LIMIT_NUM", 60)
+	RelayEmbeddingRateLimitDuration = int64(GetEnvOrDefault("RELAY_EMBEDDING_RATE_LIMIT_DURATION", 60))
+	RelayImageRateLimitNum = GetEnvOrDefault("RELAY_IMAGE_RATE_LIMIT_NUM", 10)
+	RelayImageRateLimitDuration = int64(GetEnvOrDefault("RELAY_IMAGE_RATE_LIMIT_DURATION", 60))
+	RelayAudioRateLimitNum = GetEnvOrDefault("RELAY_AUDIO_RATE_LIMIT_NUM", 10)
+	RelayAudioRateLimitDuration = int64(GetEnvOrDefault("RELAY_AUDIO_RATE_LIMIT_DURATION", 60))
+	RelayRealtimeRateLimitNum = GetEnvOrDefault("RELAY_REALTIME_RATE_LIMIT_NUM", 5)
+	RelayRealtimeRateLimitDuration = int64(GetEnvOrDefault("RELAY_REALTIME_RATE_LIMIT_DURATION", 60))
+	RelayTaskRateLimitNum = GetEnvOrDefault("RELAY_TASK_RATE_LIMIT_NUM", 10)
+	RelayTaskRateLimitDuration = int64(GetEnvOrDefault("RELAY_TASK_RATE_LIMIT_DURATION", 60))
+
+	RelayRequestBodyLimitEnabled = GetEnvOrDefaultBool("RELAY_REQUEST_BODY_LIMIT_ENABLE", true)
+	RelayModelsBodyLimitMB = GetEnvOrDefault("RELAY_MODELS_BODY_LIMIT_MB", 1)
+	RelayTextBodyLimitMB = GetEnvOrDefault("RELAY_TEXT_BODY_LIMIT_MB", 8)
+	RelayEmbeddingBodyLimitMB = GetEnvOrDefault("RELAY_EMBEDDING_BODY_LIMIT_MB", 8)
+	RelayImageBodyLimitMB = GetEnvOrDefault("RELAY_IMAGE_BODY_LIMIT_MB", 32)
+	RelayAudioBodyLimitMB = GetEnvOrDefault("RELAY_AUDIO_BODY_LIMIT_MB", 64)
+	RelayRealtimeBodyLimitMB = GetEnvOrDefault("RELAY_REALTIME_BODY_LIMIT_MB", 4)
+	RelayTaskBodyLimitMB = GetEnvOrDefault("RELAY_TASK_BODY_LIMIT_MB", 32)
+
+	CompressedRequestGuardEnabled = GetEnvOrDefaultBool("COMPRESSED_REQUEST_GUARD_ENABLE", true)
+	CompressedRequestMaxRatio = GetEnvOrDefault("COMPRESSED_REQUEST_MAX_RATIO", 80)
+
+	RelayActiveConnectionLimitEnabled = GetEnvOrDefaultBool("RELAY_ACTIVE_CONNECTION_LIMIT_ENABLE", true)
+	RelayRealtimeActiveConnLimit = GetEnvOrDefault("RELAY_REALTIME_ACTIVE_CONN_LIMIT", 2)
+	RelayStreamActiveConnLimit = GetEnvOrDefault("RELAY_STREAM_ACTIVE_CONN_LIMIT", 10)
+
+	RelayAttackModeEnabled = GetEnvOrDefaultBool("RELAY_ATTACK_MODE_ENABLE", false)
+	AttackModeRateLimitPercent = GetEnvOrDefault("ATTACK_MODE_RATE_LIMIT_PERCENT", 50)
+	AttackModeBodyLimitPercent = GetEnvOrDefault("ATTACK_MODE_BODY_LIMIT_PERCENT", 50)
+	AttackModeActiveConnLimitPercent = GetEnvOrDefault("ATTACK_MODE_ACTIVE_CONN_LIMIT_PERCENT", 50)
+	AttackModeCompressedMaxRatio = GetEnvOrDefault("ATTACK_MODE_COMPRESSED_MAX_RATIO", 20)
+	AttackModeResponseBodyLimitMB = GetEnvOrDefault("ATTACK_MODE_RESPONSE_BODY_LIMIT_MB", 0)
+	AttackModeDisableModels = GetEnvOrDefaultBool("ATTACK_MODE_DISABLE_MODELS", false)
+	RequireRedisForPublicRelay = GetEnvOrDefaultBool("REQUIRE_REDIS_FOR_PUBLIC_RELAY", false)
 	initConstantEnv()
 }
 
@@ -135,6 +204,7 @@ func initConstantEnv() {
 	constant.StreamScannerMaxBufferMB = GetEnvOrDefault("STREAM_SCANNER_MAX_BUFFER_MB", 128)
 	// MaxRequestBodyMB 请求体最大大小（解压后），用于防止超大请求/zip bomb导致内存暴涨
 	constant.MaxRequestBodyMB = GetEnvOrDefault("MAX_REQUEST_BODY_MB", 128)
+	constant.AnonymousRequestBodyLimitKB = GetEnvOrDefault("ANONYMOUS_REQUEST_BODY_LIMIT_KB", 512)
 	// ForceStreamOption 覆盖请求参数，强制返回usage信息
 	constant.ForceStreamOption = GetEnvOrDefaultBool("FORCE_STREAM_OPTION", true)
 	constant.CountToken = GetEnvOrDefaultBool("CountToken", true)
@@ -152,6 +222,43 @@ func initConstantEnv() {
 	constant.TaskQueryLimit = GetEnvOrDefault("TASK_QUERY_LIMIT", 1000)
 	// 异步任务超时时间（分钟），超过此时间未完成的任务将被标记为失败并退款。0 表示禁用。
 	constant.TaskTimeoutMinutes = GetEnvOrDefault("TASK_TIMEOUT_MINUTES", 1440)
+	// 任务轮询主循环间隔（秒）
+	constant.TaskPollingInterval = GetEnvOrDefault("TASK_POLLING_INTERVAL", 15)
+	// 单个任务处理间隔（毫秒）
+	constant.TaskItemInterval = GetEnvOrDefault("TASK_ITEM_INTERVAL", 1000)
+	// 每批处理的任务数量
+	constant.TaskBatchSize = GetEnvOrDefault("TASK_BATCH_SIZE", 100)
+	// 并发处理任务的 worker 数量
+	constant.TaskConcurrentWorkers = GetEnvOrDefault("TASK_CONCURRENT_WORKERS", 5)
+
+	// IP 地理位置过滤配置
+	constant.GeoFilterEnabled = GetEnvOrDefaultBool("GEO_FILTER_ENABLED", false)
+	constant.GeoFilterMode = GetEnvOrDefaultString("GEO_FILTER_MODE", "blacklist")
+	constant.GeoIPDatabasePath = GetEnvOrDefaultString("GEOIP_DATABASE_PATH", "data/GeoLite2-Country.mmdb")
+
+	// 解析黑名单国家代码（逗号分隔）
+	blockedStr := GetEnvOrDefaultString("GEO_BLOCKED_COUNTRIES", "")
+	if blockedStr != "" {
+		countries := strings.Split(blockedStr, ",")
+		for _, c := range countries {
+			trimmed := strings.TrimSpace(c)
+			if trimmed != "" {
+				constant.GeoBlockedCountries = append(constant.GeoBlockedCountries, strings.ToUpper(trimmed))
+			}
+		}
+	}
+
+	// 解析白名单国家代码（逗号分隔）
+	allowedStr := GetEnvOrDefaultString("GEO_ALLOWED_COUNTRIES", "")
+	if allowedStr != "" {
+		countries := strings.Split(allowedStr, ",")
+		for _, c := range countries {
+			trimmed := strings.TrimSpace(c)
+			if trimmed != "" {
+				constant.GeoAllowedCountries = append(constant.GeoAllowedCountries, strings.ToUpper(trimmed))
+			}
+		}
+	}
 
 	soraPatchStr := GetEnvOrDefaultString("TASK_PRICE_PATCH", "")
 	if soraPatchStr != "" {

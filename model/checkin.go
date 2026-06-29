@@ -68,11 +68,9 @@ func UserCheckin(userId int) (*Checkin, error) {
 	}
 
 	// 计算随机额度奖励
-	minQuota := common.ScaleQuotaForDisplayMode(setting.MinQuota)
-	maxQuota := common.ScaleQuotaForDisplayMode(setting.MaxQuota)
-	quotaAwarded := minQuota
-	if maxQuota > minQuota {
-		quotaAwarded = minQuota + rand.Intn(maxQuota-minQuota+1)
+	quotaAwarded := setting.MinQuota
+	if setting.MaxQuota > setting.MinQuota {
+		quotaAwarded = setting.MinQuota + rand.Intn(setting.MaxQuota-setting.MinQuota+1)
 	}
 
 	today := time.Now().Format("2006-01-02")
@@ -84,7 +82,7 @@ func UserCheckin(userId int) (*Checkin, error) {
 	}
 
 	// 根据数据库类型选择不同的策略
-	if common.UsingSQLite {
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
 		// SQLite 不支持嵌套事务，使用顺序操作 + 手动回滚
 		return userCheckinWithoutTransaction(checkin, userId, quotaAwarded)
 	}

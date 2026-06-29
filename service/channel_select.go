@@ -12,11 +12,98 @@ import (
 )
 
 type RetryParam struct {
+<<<<<<< HEAD
+	Ctx                *gin.Context
+	TokenGroup         string
+	ModelName          string
+	Retry              *int
+	MaxChannelAttempts int
+	ChannelAttempts    int
+	resetNextTry       bool
+}
+
+func NewRetryParam(ctx *gin.Context, tokenGroup string, modelName string) *RetryParam {
+	return &RetryParam{
+		Ctx:                ctx,
+		TokenGroup:         tokenGroup,
+		ModelName:          modelName,
+		Retry:              common.GetPointer(0),
+		MaxChannelAttempts: ResolveMaxChannelAttempts(ctx),
+	}
+}
+
+func ResolveMaxChannelAttempts(ctx *gin.Context) int {
+	if ctx != nil {
+		if tokenMax := common.GetContextKeyInt(ctx, constant.ContextKeyTokenMaxChannelAttempts); tokenMax > 0 {
+			return tokenMax
+		}
+	}
+	if common.MaxChannelAttempts > 0 {
+		return common.MaxChannelAttempts
+	}
+	if common.RetryTimes < 0 {
+		return 1
+	}
+	return common.RetryTimes + 1
+}
+
+func ResolveMaxChannelRetries(ctx *gin.Context) int {
+	attempts := ResolveMaxChannelAttempts(ctx)
+	if attempts <= 1 {
+		return 0
+	}
+	return attempts - 1
+}
+
+func (p *RetryParam) maxChannelAttempts() int {
+	if p == nil {
+		return 1
+	}
+	if p.MaxChannelAttempts > 0 {
+		return p.MaxChannelAttempts
+	}
+	return ResolveMaxChannelAttempts(p.Ctx)
+}
+
+func (p *RetryParam) MaxPriorityRetry() int {
+	attempts := p.maxChannelAttempts()
+	if attempts <= 1 {
+		return 0
+	}
+	return attempts - 1
+}
+
+func (p *RetryParam) CanTryChannel() bool {
+	if p == nil {
+		return false
+	}
+	return p.ChannelAttempts < p.maxChannelAttempts()
+}
+
+func (p *RetryParam) MarkChannelAttempt() {
+	if p == nil {
+		return
+	}
+	p.ChannelAttempts++
+}
+
+func (p *RetryParam) RemainingChannelAttempts() int {
+	if p == nil {
+		return 0
+	}
+	remaining := p.maxChannelAttempts() - p.ChannelAttempts
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
+=======
 	Ctx          *gin.Context
 	TokenGroup   string
 	ModelName    string
+	RequestPath  string
 	Retry        *int
 	resetNextTry bool
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 }
 
 func (p *RetryParam) GetRetry() int {
@@ -115,7 +202,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			channel, _ = model.GetRandomSatisfiedChannel(autoGroup, param.ModelName, priorityRetry)
+			channel, _ = model.GetRandomSatisfiedChannel(autoGroup, param.ModelName, priorityRetry, param.RequestPath)
 			if channel == nil {
 				// Current group has no available channel for this model, try next group
 				// 当前分组没有该模型的可用渠道，尝试下一个分组
@@ -134,12 +221,13 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 
 			// Prepare state for next retry
 			// 为下一次重试准备状态
-			if crossGroupRetry && priorityRetry >= common.RetryTimes {
+			maxPriorityRetry := param.MaxPriorityRetry()
+			if crossGroupRetry && priorityRetry >= maxPriorityRetry {
 				// Current group has exhausted all retries, prepare to switch to next group
 				// This request still uses current group, but next retry will use next group
 				// 当前分组已用完所有重试次数，准备切换到下一个分组
 				// 本次请求仍使用当前分组，但下次重试将使用下一个分组
-				logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= RetryTimes=%d), preparing switch to next group for next retry", autoGroup, priorityRetry, common.RetryTimes)
+				logger.LogDebug(param.Ctx, "Current group %s retries exhausted (priorityRetry=%d >= maxPriorityRetry=%d), preparing switch to next group for next retry", autoGroup, priorityRetry, maxPriorityRetry)
 				common.SetContextKey(param.Ctx, constant.ContextKeyAutoGroupIndex, i+1)
 				// Reset retry counter so outer loop can continue for next group
 				// 重置重试计数器，以便外层循环可以为下一个分组继续
@@ -153,7 +241,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			break
 		}
 	} else {
-		channel, err = model.GetRandomSatisfiedChannel(param.TokenGroup, param.ModelName, param.GetRetry())
+		channel, err = model.GetRandomSatisfiedChannel(param.TokenGroup, param.ModelName, param.GetRetry(), param.RequestPath)
 		if err != nil {
 			return nil, param.TokenGroup, err
 		}

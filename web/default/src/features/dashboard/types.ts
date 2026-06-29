@@ -33,6 +33,193 @@ export interface QuotaDataItem {
   quota?: number
 }
 
+<<<<<<< HEAD
+export interface DashboardStats {
+  total_users: number
+  today_new_users: number
+  active_users: number
+  enabled_users: number
+  disabled_users: number
+  total_tokens: number
+  active_tokens: number
+  expired_tokens: number
+  exhausted_tokens: number
+  total_requests: number
+  today_requests: number
+  hourly_requests: number
+  success_requests: number
+  failed_requests: number
+  total_quota: number
+  used_quota: number
+  remaining_quota: number
+  today_quota: number
+  total_cost: number
+  today_cost: number
+  total_channels: number
+  enabled_channels: number
+  disabled_channels: number
+  current_concurrent: number
+  today_peak_concurrent: number
+  top_models: DashboardModelUsageStats[]
+  top_users: DashboardUserUsageStats[]
+  system_status: DashboardSystemStatus
+  updated_at: string
+  cache_hit: boolean
+}
+
+export interface DashboardModelUsageStats {
+  model_name: string
+  request_count: number
+  quota_used: number
+  cost: number
+}
+
+export interface DashboardUserUsageStats {
+  user_id: number
+  username: string
+  request_count: number
+  quota_used: number
+  cost: number
+}
+
+export interface DashboardSystemStatus {
+  cpu_usage: number
+  memory_usage: number
+  redis_status: string
+  db_status: string
+=======
+export interface FlowQuotaDataItem {
+  user_id?: number
+  username?: string
+  node_name?: string
+  use_group?: string
+  token_id?: number
+  token_name?: string
+  channel_id?: number
+  channel_name?: string
+  model_name?: string
+  token_used?: number
+  count?: number
+  quota?: number
+}
+
+export type FlowMetric = 'quota' | 'tokens' | 'requests'
+
+export type FlowOverflowMode = 'aggregate' | 'hide'
+
+export type FlowRole = 'user' | 'admin' | 'root'
+
+export type FlowNodeKind =
+  | 'user'
+  | 'node'
+  | 'token'
+  | 'group'
+  | 'model'
+  | 'channel'
+
+export interface FlowNodeFilter {
+  kind: FlowNodeKind
+  id: string
+}
+
+export interface FlowLinkSelection {
+  source: string
+  target: string
+}
+
+export interface FlowBuildOptions {
+  role?: FlowRole
+  selectedUsers?: string[]
+  selectedNodes?: FlowNodeFilter[]
+  activeNode?: FlowNodeFilter
+  activeLink?: FlowLinkSelection
+  colorPalette?: readonly string[]
+  visibleStages?: FlowNodeKind[]
+  topNodeLimit?: number
+  overflowMode?: FlowOverflowMode
+  // When true, sensitive node labels (users, tokens, nodes, groups, channels)
+  // are partially masked in the rendered graph while keeping node identity so
+  // the Sankey shape stays intact.
+  maskSensitive?: boolean
+  // Resolves the label for a token whose record no longer exists (deleted).
+  // Lets the caller inject a localized string such as "Deleted (123)".
+  deletedTokenLabel?: (tokenId: number) => string
+  otherNodeLabel?: (kind: FlowNodeKind) => string
+}
+
+export interface DashboardFlowNode {
+  id: string
+  label: string
+  kind: FlowNodeKind
+  value: number
+  requests: number
+  quota: number
+  tokens: number
+  color: string
+  colorKey: string
+  highlighted?: boolean
+  dimmed?: boolean
+}
+
+export interface DashboardFlowLink {
+  source: string
+  target: string
+  value: number
+  requests: number
+  quota: number
+  tokens: number
+  sourceLabel: string
+  targetLabel: string
+  color: string
+  linkColor: string
+  linkAlpha: number
+  hoverColor: string
+  colorKey: string
+  share: number
+  highlighted?: boolean
+  dimmed?: boolean
+}
+
+export interface DashboardFlowGraph {
+  nodes: DashboardFlowNode[]
+  links: DashboardFlowLink[]
+}
+
+export interface FlowUserFilterOption {
+  value: string
+  label: string
+  valueLabel: string
+  valueRaw: number
+  color: string
+}
+
+export interface FlowNodeFilterOption {
+  kind: FlowNodeKind
+  value: string
+  label: string
+  valueLabel: string
+  valueRaw: number
+  color: string
+}
+
+export interface FlowFilterOptions {
+  users: FlowUserFilterOption[]
+  nodes: FlowNodeFilterOption[]
+}
+
+export interface FlowSummary {
+  quota: number
+  tokens: number
+  requests: number
+}
+
+export interface ProcessedFlowData {
+  summary: FlowSummary
+  flow: DashboardFlowGraph
+  filterOptions: FlowFilterOptions
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+}
+
 // ============================================================================
 // Uptime Monitoring Types
 // ============================================================================
@@ -69,6 +256,14 @@ export interface DashboardChartPreferences {
   modelAnalyticsChart: ModelAnalyticsChartTab
   defaultTimeRangeDays: number
   defaultTimeGranularity: TimeGranularity
+}
+
+// User analytics selections are held by the dashboard parent so they survive
+// switching between dashboard sub-sections, matching the model/flow filters.
+export interface UserChartsFilters {
+  timeGranularity: TimeGranularity
+  selectedRange: number
+  topUserLimit: number
 }
 
 // ============================================================================

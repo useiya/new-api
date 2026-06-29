@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/performance_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"gorm.io/gorm"
 )
 
 type Option struct {
@@ -62,6 +63,8 @@ func InitOptionMap() {
 	common.OptionMap["SMTPAccount"] = ""
 	common.OptionMap["SMTPToken"] = ""
 	common.OptionMap["SMTPSSLEnabled"] = strconv.FormatBool(common.SMTPSSLEnabled)
+	common.OptionMap["SMTPStartTLSEnabled"] = strconv.FormatBool(common.SMTPStartTLSEnabled)
+	common.OptionMap["SMTPInsecureSkipVerify"] = strconv.FormatBool(common.SMTPInsecureSkipVerify)
 	common.OptionMap["SMTPForceAuthLogin"] = strconv.FormatBool(common.SMTPForceAuthLogin)
 	common.OptionMap["Notice"] = ""
 	common.OptionMap["About"] = ""
@@ -79,7 +82,7 @@ func InitOptionMap() {
 	common.OptionMap["EpayKey"] = ""
 	common.OptionMap["Price"] = strconv.FormatFloat(operation_setting.Price, 'f', -1, 64)
 	common.OptionMap["USDExchangeRate"] = strconv.FormatFloat(operation_setting.USDExchangeRate, 'f', -1, 64)
-	common.OptionMap["MinTopUp"] = strconv.FormatFloat(operation_setting.MinTopUp, 'f', -1, 64)
+	common.OptionMap["MinTopUp"] = strconv.Itoa(operation_setting.MinTopUp)
 	common.OptionMap["StripeMinTopUp"] = strconv.Itoa(setting.StripeMinTopUp)
 	common.OptionMap["StripeApiSecret"] = setting.StripeApiSecret
 	common.OptionMap["StripeWebhookSecret"] = setting.StripeWebhookSecret
@@ -106,27 +109,18 @@ func InitOptionMap() {
 	common.OptionMap["WaffoUnitPrice"] = strconv.FormatFloat(setting.WaffoUnitPrice, 'f', -1, 64)
 	common.OptionMap["WaffoMinTopUp"] = strconv.Itoa(setting.WaffoMinTopUp)
 	common.OptionMap["WaffoPayMethods"] = setting.WaffoPayMethods2JsonString()
-	common.OptionMap["WaffoPancakeEnabled"] = strconv.FormatBool(setting.WaffoPancakeEnabled)
-	common.OptionMap["WaffoPancakeSandbox"] = strconv.FormatBool(setting.WaffoPancakeSandbox)
 	common.OptionMap["WaffoPancakeMerchantID"] = setting.WaffoPancakeMerchantID
 	common.OptionMap["WaffoPancakePrivateKey"] = setting.WaffoPancakePrivateKey
-	common.OptionMap["WaffoPancakeWebhookPublicKey"] = setting.WaffoPancakeWebhookPublicKey
-	common.OptionMap["WaffoPancakeWebhookTestKey"] = setting.WaffoPancakeWebhookTestKey
-	common.OptionMap["WaffoPancakeStoreID"] = setting.WaffoPancakeStoreID
-	common.OptionMap["WaffoPancakeProductID"] = setting.WaffoPancakeProductID
 	common.OptionMap["WaffoPancakeReturnURL"] = setting.WaffoPancakeReturnURL
-	common.OptionMap["WaffoPancakeCurrency"] = setting.WaffoPancakeCurrency
 	common.OptionMap["WaffoPancakeUnitPrice"] = strconv.FormatFloat(setting.WaffoPancakeUnitPrice, 'f', -1, 64)
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
+	common.OptionMap["WaffoPancakeStoreID"] = setting.WaffoPancakeStoreID
+	common.OptionMap["WaffoPancakeProductID"] = setting.WaffoPancakeProductID
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
 	common.OptionMap["DefaultUseAutoGroup"] = strconv.FormatBool(setting.DefaultUseAutoGroup)
 	common.OptionMap["PayMethods"] = operation_setting.PayMethods2JsonString()
-	common.OptionMap[PaymentVisibleMethodAlipaySourceKey] = ""
-	common.OptionMap[PaymentVisibleMethodWxpaySourceKey] = ""
-	common.OptionMap[PaymentVisibleMethodAlipayEnabledKey] = "false"
-	common.OptionMap[PaymentVisibleMethodWxpayEnabledKey] = "false"
 	common.OptionMap["GitHubClientId"] = ""
 	common.OptionMap["GitHubClientSecret"] = ""
 	common.OptionMap["TelegramBotToken"] = ""
@@ -141,6 +135,44 @@ func InitOptionMap() {
 	common.OptionMap["QuotaForInvitee"] = strconv.Itoa(common.QuotaForInvitee)
 	common.OptionMap["QuotaRemindThreshold"] = strconv.Itoa(common.QuotaRemindThreshold)
 	common.OptionMap["PreConsumedQuota"] = strconv.Itoa(common.PreConsumedQuota)
+	common.OptionMap["UserMaxConcurrentRequests"] = strconv.Itoa(common.UserMaxConcurrentRequests)
+	common.OptionMap["RelayRateLimitEnabled"] = strconv.FormatBool(common.RelayRateLimitEnabled)
+	common.OptionMap["RelayPreAuthRateLimitNum"] = strconv.Itoa(common.RelayPreAuthRateLimitNum)
+	common.OptionMap["RelayPreAuthRateLimitDuration"] = strconv.FormatInt(common.RelayPreAuthRateLimitDuration, 10)
+	common.OptionMap["RelayModelsRateLimitNum"] = strconv.Itoa(common.RelayModelsRateLimitNum)
+	common.OptionMap["RelayModelsRateLimitDuration"] = strconv.FormatInt(common.RelayModelsRateLimitDuration, 10)
+	common.OptionMap["RelayTextRateLimitNum"] = strconv.Itoa(common.RelayTextRateLimitNum)
+	common.OptionMap["RelayTextRateLimitDuration"] = strconv.FormatInt(common.RelayTextRateLimitDuration, 10)
+	common.OptionMap["RelayEmbeddingRateLimitNum"] = strconv.Itoa(common.RelayEmbeddingRateLimitNum)
+	common.OptionMap["RelayEmbeddingRateLimitDuration"] = strconv.FormatInt(common.RelayEmbeddingRateLimitDuration, 10)
+	common.OptionMap["RelayImageRateLimitNum"] = strconv.Itoa(common.RelayImageRateLimitNum)
+	common.OptionMap["RelayImageRateLimitDuration"] = strconv.FormatInt(common.RelayImageRateLimitDuration, 10)
+	common.OptionMap["RelayAudioRateLimitNum"] = strconv.Itoa(common.RelayAudioRateLimitNum)
+	common.OptionMap["RelayAudioRateLimitDuration"] = strconv.FormatInt(common.RelayAudioRateLimitDuration, 10)
+	common.OptionMap["RelayRealtimeRateLimitNum"] = strconv.Itoa(common.RelayRealtimeRateLimitNum)
+	common.OptionMap["RelayRealtimeRateLimitDuration"] = strconv.FormatInt(common.RelayRealtimeRateLimitDuration, 10)
+	common.OptionMap["RelayTaskRateLimitNum"] = strconv.Itoa(common.RelayTaskRateLimitNum)
+	common.OptionMap["RelayTaskRateLimitDuration"] = strconv.FormatInt(common.RelayTaskRateLimitDuration, 10)
+	common.OptionMap["RelayRequestBodyLimitEnabled"] = strconv.FormatBool(common.RelayRequestBodyLimitEnabled)
+	common.OptionMap["RelayModelsBodyLimitMB"] = strconv.Itoa(common.RelayModelsBodyLimitMB)
+	common.OptionMap["RelayTextBodyLimitMB"] = strconv.Itoa(common.RelayTextBodyLimitMB)
+	common.OptionMap["RelayEmbeddingBodyLimitMB"] = strconv.Itoa(common.RelayEmbeddingBodyLimitMB)
+	common.OptionMap["RelayImageBodyLimitMB"] = strconv.Itoa(common.RelayImageBodyLimitMB)
+	common.OptionMap["RelayAudioBodyLimitMB"] = strconv.Itoa(common.RelayAudioBodyLimitMB)
+	common.OptionMap["RelayRealtimeBodyLimitMB"] = strconv.Itoa(common.RelayRealtimeBodyLimitMB)
+	common.OptionMap["RelayTaskBodyLimitMB"] = strconv.Itoa(common.RelayTaskBodyLimitMB)
+	common.OptionMap["CompressedRequestGuardEnabled"] = strconv.FormatBool(common.CompressedRequestGuardEnabled)
+	common.OptionMap["CompressedRequestMaxRatio"] = strconv.Itoa(common.CompressedRequestMaxRatio)
+	common.OptionMap["RelayActiveConnectionLimitEnabled"] = strconv.FormatBool(common.RelayActiveConnectionLimitEnabled)
+	common.OptionMap["RelayRealtimeActiveConnLimit"] = strconv.Itoa(common.RelayRealtimeActiveConnLimit)
+	common.OptionMap["RelayStreamActiveConnLimit"] = strconv.Itoa(common.RelayStreamActiveConnLimit)
+	common.OptionMap["RelayAttackModeEnabled"] = strconv.FormatBool(common.RelayAttackModeEnabled)
+	common.OptionMap["AttackModeRateLimitPercent"] = strconv.Itoa(common.AttackModeRateLimitPercent)
+	common.OptionMap["AttackModeBodyLimitPercent"] = strconv.Itoa(common.AttackModeBodyLimitPercent)
+	common.OptionMap["AttackModeActiveConnLimitPercent"] = strconv.Itoa(common.AttackModeActiveConnLimitPercent)
+	common.OptionMap["AttackModeCompressedMaxRatio"] = strconv.Itoa(common.AttackModeCompressedMaxRatio)
+	common.OptionMap["AttackModeResponseBodyLimitMB"] = strconv.Itoa(common.AttackModeResponseBodyLimitMB)
+	common.OptionMap["AttackModeDisableModels"] = strconv.FormatBool(common.AttackModeDisableModels)
 	common.OptionMap["ModelRequestRateLimitCount"] = strconv.Itoa(setting.ModelRequestRateLimitCount)
 	common.OptionMap["ModelRequestRateLimitDurationMinutes"] = strconv.Itoa(setting.ModelRequestRateLimitDurationMinutes)
 	common.OptionMap["ModelRequestRateLimitSuccessCount"] = strconv.Itoa(setting.ModelRequestRateLimitSuccessCount)
@@ -161,6 +193,7 @@ func InitOptionMap() {
 	//common.OptionMap["ChatLink2"] = common.ChatLink2
 	common.OptionMap["QuotaPerUnit"] = strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64)
 	common.OptionMap["RetryTimes"] = strconv.Itoa(common.RetryTimes)
+	common.OptionMap["MaxChannelAttempts"] = strconv.Itoa(common.MaxChannelAttempts)
 	common.OptionMap["DataExportInterval"] = strconv.Itoa(common.DataExportInterval)
 	common.OptionMap["DataExportDefaultTime"] = common.DataExportDefaultTime
 	common.OptionMap["DefaultCollapseSidebar"] = strconv.FormatBool(common.DefaultCollapseSidebar)
@@ -190,9 +223,6 @@ func InitOptionMap() {
 
 	common.OptionMapRWMutex.Unlock()
 	loadOptionsFromDatabase()
-	if err := EnsureLegacyEpayProviderInstance(); err != nil {
-		common.SysLog("failed to migrate legacy epay provider: " + err.Error())
-	}
 }
 
 func loadOptionsFromDatabase() {
@@ -214,19 +244,73 @@ func SyncOptions(frequency int) {
 }
 
 func UpdateOption(key string, value string) error {
+	if err := validateOptionBeforePersist(key, value); err != nil {
+		return err
+	}
 	// Save to database first
 	option := Option{
 		Key: key,
 	}
 	// https://gorm.io/docs/update.html#Save-All-Fields
-	DB.FirstOrCreate(&option, Option{Key: key})
+	if err := DB.FirstOrCreate(&option, Option{Key: key}).Error; err != nil {
+		return err
+	}
 	option.Value = value
 	// Save is a combination function.
 	// If save value does not contain primary key, it will execute Create,
 	// otherwise it will execute Update (with all fields).
-	DB.Save(&option)
+	if err := DB.Save(&option).Error; err != nil {
+		return err
+	}
 	// Update OptionMap
 	return updateOptionMap(key, value)
+}
+
+// UpdateOptionsBulk persists multiple key/value pairs in a single database
+// transaction, then dispatches them through updateOptionMap in one pass. If
+// any DB write fails the whole transaction rolls back and no in-memory state
+// is touched — safe for callers that must commit a set of related options
+// atomically (e.g. payment gateway binding).
+func UpdateOptionsBulk(values map[string]string) error {
+	if len(values) == 0 {
+		return nil
+	}
+	for k, v := range values {
+		if err := validateOptionBeforePersist(k, v); err != nil {
+			return err
+		}
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		for k, v := range values {
+			option := Option{Key: k}
+			if err := tx.FirstOrCreate(&option, Option{Key: k}).Error; err != nil {
+				return err
+			}
+			option.Value = v
+			if err := tx.Save(&option).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for k, v := range values {
+		if err := updateOptionMap(k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateOptionBeforePersist(key string, value string) error {
+	switch key {
+	case "TopupGroupRatio":
+		return common.ValidateTopupGroupRatioJSONString(value)
+	default:
+		return nil
+	}
 }
 
 func updateOptionMap(key string, value string) (err error) {
@@ -253,7 +337,7 @@ func updateOptionMap(key string, value string) (err error) {
 			common.ImageDownloadPermission = intValue
 		}
 	}
-	if strings.HasSuffix(key, "Enabled") || key == "DefaultCollapseSidebar" || key == "DefaultUseAutoGroup" || key == "SMTPForceAuthLogin" {
+	if strings.HasSuffix(key, "Enabled") || key == "DefaultCollapseSidebar" || key == "DefaultUseAutoGroup" || key == "SMTPForceAuthLogin" || key == "SMTPInsecureSkipVerify" {
 		boolValue := value == "true"
 		switch key {
 		case "PasswordRegisterEnabled":
@@ -328,6 +412,10 @@ func updateOptionMap(key string, value string) (err error) {
 			setting.StopOnSensitiveEnabled = boolValue
 		case "SMTPSSLEnabled":
 			common.SMTPSSLEnabled = boolValue
+		case "SMTPStartTLSEnabled":
+			common.SMTPStartTLSEnabled = boolValue
+		case "SMTPInsecureSkipVerify":
+			common.SMTPInsecureSkipVerify = boolValue
 		case "SMTPForceAuthLogin":
 			common.SMTPForceAuthLogin = boolValue
 		case "WorkerAllowHttpImageRequestEnabled":
@@ -375,7 +463,7 @@ func updateOptionMap(key string, value string) (err error) {
 	case "USDExchangeRate":
 		operation_setting.USDExchangeRate, _ = strconv.ParseFloat(value, 64)
 	case "MinTopUp":
-		operation_setting.MinTopUp, _ = strconv.ParseFloat(value, 64)
+		operation_setting.MinTopUp, _ = strconv.Atoi(value)
 	case "StripeApiSecret":
 		setting.StripeApiSecret = value
 	case "StripeWebhookSecret":
@@ -426,26 +514,16 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoUnitPrice, _ = strconv.ParseFloat(value, 64)
 	case "WaffoMinTopUp":
 		setting.WaffoMinTopUp, _ = strconv.Atoi(value)
-	case "WaffoPancakeEnabled":
-		setting.WaffoPancakeEnabled = value == "true"
-	case "WaffoPancakeSandbox":
-		setting.WaffoPancakeSandbox = value == "true"
 	case "WaffoPancakeMerchantID":
 		setting.WaffoPancakeMerchantID = value
 	case "WaffoPancakePrivateKey":
 		setting.WaffoPancakePrivateKey = value
-	case "WaffoPancakeWebhookPublicKey":
-		setting.WaffoPancakeWebhookPublicKey = value
-	case "WaffoPancakeWebhookTestKey":
-		setting.WaffoPancakeWebhookTestKey = value
+	case "WaffoPancakeReturnURL":
+		setting.WaffoPancakeReturnURL = value
 	case "WaffoPancakeStoreID":
 		setting.WaffoPancakeStoreID = value
 	case "WaffoPancakeProductID":
 		setting.WaffoPancakeProductID = value
-	case "WaffoPancakeReturnURL":
-		setting.WaffoPancakeReturnURL = value
-	case "WaffoPancakeCurrency":
-		setting.WaffoPancakeCurrency = value
 	case "WaffoPancakeUnitPrice":
 		setting.WaffoPancakeUnitPrice, _ = strconv.ParseFloat(value, 64)
 	case "WaffoPancakeMinTopUp":
@@ -492,6 +570,82 @@ func updateOptionMap(key string, value string) (err error) {
 		common.QuotaRemindThreshold, _ = strconv.Atoi(value)
 	case "PreConsumedQuota":
 		common.PreConsumedQuota, _ = strconv.Atoi(value)
+	case "UserMaxConcurrentRequests":
+		common.UserMaxConcurrentRequests, _ = strconv.Atoi(value)
+	case "RelayRateLimitEnabled":
+		common.RelayRateLimitEnabled, _ = strconv.ParseBool(value)
+	case "RelayPreAuthRateLimitNum":
+		common.RelayPreAuthRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayPreAuthRateLimitDuration":
+		common.RelayPreAuthRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayModelsRateLimitNum":
+		common.RelayModelsRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayModelsRateLimitDuration":
+		common.RelayModelsRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayTextRateLimitNum":
+		common.RelayTextRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayTextRateLimitDuration":
+		common.RelayTextRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayEmbeddingRateLimitNum":
+		common.RelayEmbeddingRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayEmbeddingRateLimitDuration":
+		common.RelayEmbeddingRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayImageRateLimitNum":
+		common.RelayImageRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayImageRateLimitDuration":
+		common.RelayImageRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayAudioRateLimitNum":
+		common.RelayAudioRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayAudioRateLimitDuration":
+		common.RelayAudioRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayRealtimeRateLimitNum":
+		common.RelayRealtimeRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayRealtimeRateLimitDuration":
+		common.RelayRealtimeRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayTaskRateLimitNum":
+		common.RelayTaskRateLimitNum, _ = strconv.Atoi(value)
+	case "RelayTaskRateLimitDuration":
+		common.RelayTaskRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayRequestBodyLimitEnabled":
+		common.RelayRequestBodyLimitEnabled, _ = strconv.ParseBool(value)
+	case "RelayModelsBodyLimitMB":
+		common.RelayModelsBodyLimitMB, _ = strconv.Atoi(value)
+	case "RelayTextBodyLimitMB":
+		common.RelayTextBodyLimitMB, _ = strconv.Atoi(value)
+	case "RelayEmbeddingBodyLimitMB":
+		common.RelayEmbeddingBodyLimitMB, _ = strconv.Atoi(value)
+	case "RelayImageBodyLimitMB":
+		common.RelayImageBodyLimitMB, _ = strconv.Atoi(value)
+	case "RelayAudioBodyLimitMB":
+		common.RelayAudioBodyLimitMB, _ = strconv.Atoi(value)
+	case "RelayRealtimeBodyLimitMB":
+		common.RelayRealtimeBodyLimitMB, _ = strconv.Atoi(value)
+	case "RelayTaskBodyLimitMB":
+		common.RelayTaskBodyLimitMB, _ = strconv.Atoi(value)
+	case "CompressedRequestGuardEnabled":
+		common.CompressedRequestGuardEnabled, _ = strconv.ParseBool(value)
+	case "CompressedRequestMaxRatio":
+		common.CompressedRequestMaxRatio, _ = strconv.Atoi(value)
+	case "RelayActiveConnectionLimitEnabled":
+		common.RelayActiveConnectionLimitEnabled, _ = strconv.ParseBool(value)
+	case "RelayRealtimeActiveConnLimit":
+		common.RelayRealtimeActiveConnLimit, _ = strconv.Atoi(value)
+	case "RelayStreamActiveConnLimit":
+		common.RelayStreamActiveConnLimit, _ = strconv.Atoi(value)
+	case "RelayAttackModeEnabled":
+		common.RelayAttackModeEnabled, _ = strconv.ParseBool(value)
+	case "AttackModeRateLimitPercent":
+		common.AttackModeRateLimitPercent, _ = strconv.Atoi(value)
+	case "AttackModeBodyLimitPercent":
+		common.AttackModeBodyLimitPercent, _ = strconv.Atoi(value)
+	case "AttackModeActiveConnLimitPercent":
+		common.AttackModeActiveConnLimitPercent, _ = strconv.Atoi(value)
+	case "AttackModeCompressedMaxRatio":
+		common.AttackModeCompressedMaxRatio, _ = strconv.Atoi(value)
+	case "AttackModeResponseBodyLimitMB":
+		common.AttackModeResponseBodyLimitMB, _ = strconv.Atoi(value)
+	case "AttackModeDisableModels":
+		common.AttackModeDisableModels, _ = strconv.ParseBool(value)
 	case "ModelRequestRateLimitCount":
 		setting.ModelRequestRateLimitCount, _ = strconv.Atoi(value)
 	case "ModelRequestRateLimitDurationMinutes":
@@ -502,6 +656,8 @@ func updateOptionMap(key string, value string) (err error) {
 		err = setting.UpdateModelRequestRateLimitGroupByJSONString(value)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
+	case "MaxChannelAttempts":
+		common.MaxChannelAttempts, _ = strconv.Atoi(value)
 	case "DataExportInterval":
 		common.DataExportInterval, _ = strconv.Atoi(value)
 	case "DataExportDefaultTime":

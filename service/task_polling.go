@@ -8,6 +8,11 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
+<<<<<<< HEAD
+	"sync/atomic"
+=======
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -18,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 
+	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/samber/lo"
 )
 
@@ -34,6 +40,65 @@ type TaskPollingAdaptor interface {
 // GetTaskAdaptorFunc 由 main 包注入，用于获取指定平台的任务适配器。
 // 打破 service -> relay -> relay/channel -> service 的循环依赖。
 var GetTaskAdaptorFunc func(platform constant.TaskPlatform) TaskPollingAdaptor
+
+// PollingMetrics 轮询监控指标
+type PollingMetrics struct {
+	TotalPolls       int64            // 总轮询次数
+	TotalTasksPolled int64            // 总轮询任务数
+	SuccessCount     int64            // 成功更新任务数
+	FailureCount     int64            // 失败任务数
+	AvgPollDuration  time.Duration    // 平均轮询耗时
+	LastPollTime     time.Time        // 最后轮询时间
+	TasksByPlatform  map[string]int64 // 各平台任务数
+	mu               sync.RWMutex
+}
+
+var pollingMetrics = &PollingMetrics{
+	TasksByPlatform: make(map[string]int64),
+}
+
+// RecordPoll 记录轮询统计
+func (m *PollingMetrics) RecordPoll(duration time.Duration, taskCount int, platformStats map[constant.TaskPlatform]int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.TotalPolls++
+	m.TotalTasksPolled += int64(taskCount)
+	m.LastPollTime = time.Now()
+
+	// 滑动平均
+	if m.TotalPolls == 1 {
+		m.AvgPollDuration = duration
+	} else {
+		m.AvgPollDuration = (m.AvgPollDuration*time.Duration(m.TotalPolls-1) + duration) / time.Duration(m.TotalPolls)
+	}
+
+	// 更新平台统计
+	for platform, count := range platformStats {
+		m.TasksByPlatform[string(platform)] += int64(count)
+	}
+}
+
+// GetMetrics 获取监控指标（只读）
+func (m *PollingMetrics) GetMetrics() map[string]interface{} {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return map[string]interface{}{
+		"total_polls":        m.TotalPolls,
+		"total_tasks_polled": m.TotalTasksPolled,
+		"success_count":      m.SuccessCount,
+		"failure_count":      m.FailureCount,
+		"avg_poll_duration":  m.AvgPollDuration.String(),
+		"last_poll_time":     m.LastPollTime.Format(time.RFC3339),
+		"tasks_by_platform":  m.TasksByPlatform,
+	}
+}
+
+// GetPollingMetrics 导出监控指标（供外部调用）
+func GetPollingMetrics() map[string]interface{} {
+	return pollingMetrics.GetMetrics()
+}
 
 // sweepTimedOutTasks 在主轮询之前独立清理超时任务。
 // 每次最多处理 100 条，剩余的下个周期继续处理。
@@ -87,65 +152,163 @@ func sweepTimedOutTasks(ctx context.Context) {
 	}
 }
 
-// TaskPollingLoop 主轮询循环，每 15 秒检查一次未完成的任务
+<<<<<<< HEAD
+// TaskPollingLoop 主轮询循环，使用配置化的轮询间隔
 func TaskPollingLoop() {
+	interval := time.Duration(constant.TaskPollingInterval) * time.Second
+	logger.LogInfo(context.TODO(), fmt.Sprintf("Task polling started with interval: %v, workers: %d, item interval: %dms",
+		interval, constant.TaskConcurrentWorkers, constant.TaskItemInterval))
+
 	for {
-		time.Sleep(time.Duration(15) * time.Second)
+		time.Sleep(interval)
+
+		startTime := time.Now()
 		common.SysLog("任务进度轮询开始")
 		ctx := context.TODO()
+
+		// 清理超时任务
 		sweepTimedOutTasks(ctx)
+
+		// 查询未完成任务
 		allTasks := model.GetAllUnFinishSyncTasks(constant.TaskQueryLimit)
+
+		// 按平台分组
 		platformTask := make(map[constant.TaskPlatform][]*model.Task)
+		platformStats := make(map[constant.TaskPlatform]int)
 		for _, t := range allTasks {
 			platformTask[t.Platform] = append(platformTask[t.Platform], t)
+			platformStats[t.Platform]++
 		}
+
+		// 分发更新
 		for platform, tasks := range platformTask {
 			if len(tasks) == 0 {
 				continue
 			}
 			taskChannelM := make(map[int][]string)
 			taskM := make(map[string]*model.Task)
-			nullTaskIds := make([]int64, 0)
+			nullTasks := make([]*model.Task, 0)
 			for _, task := range tasks {
 				upstreamID := task.GetUpstreamTaskID()
 				if upstreamID == "" {
 					// 统计失败的未完成任务
-					nullTaskIds = append(nullTaskIds, task.ID)
+					nullTasks = append(nullTasks, task)
 					continue
 				}
 				taskM[upstreamID] = task
 				taskChannelM[task.ChannelId] = append(taskChannelM[task.ChannelId], upstreamID)
 			}
-			if len(nullTaskIds) > 0 {
-				err := model.TaskBulkUpdateByID(nullTaskIds, map[string]any{
-					"status":   "FAILURE",
-					"progress": "100%",
-				})
-				if err != nil {
-					logger.LogError(ctx, fmt.Sprintf("Fix null task_id task error: %v", err))
-				} else {
-					logger.LogInfo(ctx, fmt.Sprintf("Fix null task_id task success: %v", nullTaskIds))
-				}
+			if len(nullTasks) > 0 {
+				failTasksWithRefund(ctx, nullTasks, "上游任务ID为空，无法继续轮询")
 			}
 			if len(taskChannelM) == 0 {
 				continue
-			}
+=======
+// TaskPollSummary is the result recorded on an async_task_poll system task row,
+// summarizing one polling pass.
+type TaskPollSummary struct {
+	UnfinishedTasks  int `json:"unfinished_tasks"`
+	PlatformsScanned int `json:"platforms_scanned"`
+	NullTasksFailed  int `json:"null_tasks_failed"`
+}
 
-			DispatchPlatformUpdate(platform, taskChannelM, taskM)
-		}
-		common.SysLog("任务进度轮询完成")
+// RunTaskPollingOnce performs one async-task (Suno/video) polling pass
+// synchronously. It honors ctx cancellation (the system-task runner cancels it
+// when the lease is lost) and, when report is non-nil, reports progress as
+// (processedPlatforms, totalPlatforms). It returns immediately if the task
+// adaptor factory has not been wired yet, to avoid a nil call during startup.
+func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) TaskPollSummary {
+	summary := TaskPollSummary{}
+	if GetTaskAdaptorFunc == nil {
+		return summary
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	common.SysLog("任务进度轮询开始")
+	sweepTimedOutTasks(ctx)
+	allTasks := model.GetAllUnFinishSyncTasks(constant.TaskQueryLimit)
+	summary.UnfinishedTasks = len(allTasks)
+	platformTask := make(map[constant.TaskPlatform][]*model.Task)
+	for _, t := range allTasks {
+		platformTask[t.Platform] = append(platformTask[t.Platform], t)
+	}
+
+	totalPlatforms := len(platformTask)
+	processedPlatforms := 0
+	for platform, tasks := range platformTask {
+		if ctx.Err() != nil {
+			break
+		}
+		if report != nil {
+			report(processedPlatforms, totalPlatforms)
+		}
+		processedPlatforms++
+		if len(tasks) == 0 {
+			continue
+		}
+		summary.PlatformsScanned++
+		taskChannelM := make(map[int][]string)
+		taskM := make(map[string]*model.Task)
+		nullTaskIds := make([]int64, 0)
+		for _, task := range tasks {
+			upstreamID := task.GetUpstreamTaskID()
+			if upstreamID == "" {
+				// 统计失败的未完成任务
+				nullTaskIds = append(nullTaskIds, task.ID)
+				continue
+			}
+			taskM[upstreamID] = task
+			taskChannelM[task.ChannelId] = append(taskChannelM[task.ChannelId], upstreamID)
+		}
+		if len(nullTaskIds) > 0 {
+			summary.NullTasksFailed += len(nullTaskIds)
+			err := model.TaskBulkUpdateByID(nullTaskIds, map[string]any{
+				"status":   "FAILURE",
+				"progress": "100%",
+			})
+			if err != nil {
+				logger.LogError(ctx, fmt.Sprintf("Fix null task_id task error: %v", err))
+			} else {
+				logger.LogInfo(ctx, fmt.Sprintf("Fix null task_id task success: %v", nullTaskIds))
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+			}
+		}
+<<<<<<< HEAD
+
+		// 记录监控指标
+		duration := time.Since(startTime)
+		pollingMetrics.RecordPoll(duration, len(allTasks), platformStats)
+
+		common.SysLog(fmt.Sprintf("任务进度轮询完成，耗时: %v, 任务数: %d", duration, len(allTasks)))
+=======
+		if len(taskChannelM) == 0 {
+			continue
+		}
+
+		DispatchPlatformUpdate(ctx, platform, taskChannelM, taskM)
+	}
+	if report != nil && ctx.Err() == nil {
+		report(totalPlatforms, totalPlatforms)
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+	}
+	common.SysLog("任务进度轮询完成")
+	return summary
 }
 
 // DispatchPlatformUpdate 按平台分发轮询更新
-func DispatchPlatformUpdate(platform constant.TaskPlatform, taskChannelM map[int][]string, taskM map[string]*model.Task) {
+func DispatchPlatformUpdate(ctx context.Context, platform constant.TaskPlatform, taskChannelM map[int][]string, taskM map[string]*model.Task) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	switch platform {
 	case constant.TaskPlatformMidjourney:
 		// MJ 轮询由其自身处理，这里预留入口
 	case constant.TaskPlatformSuno:
-		_ = UpdateSunoTasks(context.Background(), taskChannelM, taskM)
+		_ = UpdateSunoTasks(ctx, taskChannelM, taskM)
 	default:
-		if err := UpdateVideoTasks(context.Background(), platform, taskChannelM, taskM); err != nil {
+		if err := UpdateVideoTasks(ctx, platform, taskChannelM, taskM); err != nil {
 			common.SysLog(fmt.Sprintf("UpdateVideoTasks fail: %s", err))
 		}
 	}
@@ -154,6 +317,9 @@ func DispatchPlatformUpdate(platform constant.TaskPlatform, taskChannelM map[int
 // UpdateSunoTasks 按渠道更新所有 Suno 任务
 func UpdateSunoTasks(ctx context.Context, taskChannelM map[int][]string, taskM map[string]*model.Task) error {
 	for channelId, taskIds := range taskChannelM {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		err := updateSunoTasks(ctx, channelId, taskIds, taskM)
 		if err != nil {
 			logger.LogError(ctx, fmt.Sprintf("渠道 #%d 更新异步任务失败: %s", channelId, err.Error()))
@@ -162,29 +328,61 @@ func UpdateSunoTasks(ctx context.Context, taskChannelM map[int][]string, taskM m
 	return nil
 }
 
+func failTasksWithRefund(ctx context.Context, tasks []*model.Task, reason string) {
+	now := time.Now().Unix()
+	failedIDs := make([]int64, 0, len(tasks))
+	for _, task := range tasks {
+		if task == nil {
+			continue
+		}
+		oldStatus := task.Status
+		if oldStatus == model.TaskStatusFailure || oldStatus == model.TaskStatusSuccess {
+			continue
+		}
+		task.Status = model.TaskStatusFailure
+		task.Progress = "100%"
+		task.FailReason = reason
+		if task.FinishTime == 0 {
+			task.FinishTime = now
+		}
+
+		won, err := task.UpdateWithStatus(oldStatus)
+		if err != nil {
+			logger.LogError(ctx, fmt.Sprintf("failTasksWithRefund CAS update error for task %s: %v", task.TaskID, err))
+			continue
+		}
+		if !won {
+			logger.LogInfo(ctx, fmt.Sprintf("failTasksWithRefund: task %s already transitioned, skip refund", task.TaskID))
+			continue
+		}
+		failedIDs = append(failedIDs, task.ID)
+		if task.Quota != 0 {
+			RefundTaskQuota(ctx, task, reason)
+		}
+	}
+	if len(failedIDs) > 0 {
+		logger.LogInfo(ctx, fmt.Sprintf("failTasksWithRefund: failed tasks %v", failedIDs))
+	}
+}
+
 func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM map[string]*model.Task) error {
 	logger.LogInfo(ctx, fmt.Sprintf("渠道 #%d 未完成的任务有: %d", channelId, len(taskIds)))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if len(taskIds) == 0 {
 		return nil
 	}
 	ch, err := model.CacheGetChannel(channelId)
 	if err != nil {
 		common.SysLog(fmt.Sprintf("CacheGetChannel: %v", err))
-		// Collect DB primary key IDs for bulk update (taskIds are upstream IDs, not task_id column values)
-		var failedIDs []int64
+		failedTasks := make([]*model.Task, 0, len(taskIds))
 		for _, upstreamID := range taskIds {
 			if t, ok := taskM[upstreamID]; ok {
-				failedIDs = append(failedIDs, t.ID)
+				failedTasks = append(failedTasks, t)
 			}
 		}
-		err = model.TaskBulkUpdateByID(failedIDs, map[string]any{
-			"fail_reason": fmt.Sprintf("获取渠道信息失败，请联系管理员，渠道ID：%d", channelId),
-			"status":      "FAILURE",
-			"progress":    "100%",
-		})
-		if err != nil {
-			common.SysLog(fmt.Sprintf("UpdateSunoTask error: %v", err))
-		}
+		failTasksWithRefund(ctx, failedTasks, fmt.Sprintf("获取渠道信息失败，请联系管理员，渠道ID：%d", channelId))
 		return err
 	}
 	adaptor := GetTaskAdaptorFunc(constant.TaskPlatformSuno)
@@ -221,7 +419,20 @@ func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM
 	}
 
 	for _, responseItem := range responseItems.Data {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		task := taskM[responseItem.TaskID]
+		if task == nil {
+<<<<<<< HEAD
+			continue
+		}
+		snap := task.Snapshot()
+=======
+			logger.LogWarn(ctx, fmt.Sprintf("Suno task response ignored: unknown task_id=%s", responseItem.TaskID))
+			continue
+		}
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 		if !taskNeedsUpdate(task, responseItem) {
 			continue
 		}
@@ -234,16 +445,31 @@ func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM
 		if responseItem.FailReason != "" || task.Status == model.TaskStatusFailure {
 			logger.LogInfo(ctx, task.TaskID+" 构建失败，"+task.FailReason)
 			task.Progress = "100%"
-			RefundTaskQuota(ctx, task, task.FailReason)
 		}
 		if responseItem.Status == model.TaskStatusSuccess {
 			task.Progress = "100%"
 		}
 		task.Data = responseItem.Data
 
-		err = task.Update()
-		if err != nil {
-			common.SysLog("UpdateSunoTask task error: " + err.Error())
+		isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
+		if isDone && snap.Status != task.Status {
+			won, err := task.UpdateWithStatus(snap.Status)
+			if err != nil {
+				common.SysLog("UpdateSunoTask task error: " + err.Error())
+				continue
+			}
+			if !won {
+				logger.LogWarn(ctx, fmt.Sprintf("Suno task %s already transitioned by another process, skip billing", task.TaskID))
+				continue
+			}
+			if task.Status == model.TaskStatusFailure && task.Quota != 0 {
+				RefundTaskQuota(ctx, task, task.FailReason)
+			}
+		} else if !snap.Equal(task.Snapshot()) {
+			_, err = task.UpdateWithStatus(snap.Status)
+			if err != nil {
+				common.SysLog("UpdateSunoTask task error: " + err.Error())
+			}
 		}
 	}
 	return nil
@@ -289,59 +515,162 @@ func taskNeedsUpdate(oldTask *model.Task, newTask dto.SunoDataResponse) bool {
 
 // UpdateVideoTasks 按渠道更新所有视频任务
 func UpdateVideoTasks(ctx context.Context, platform constant.TaskPlatform, taskChannelM map[int][]string, taskM map[string]*model.Task) error {
-	for channelId, taskIds := range taskChannelM {
-		if err := updateVideoTasks(ctx, platform, channelId, taskIds, taskM); err != nil {
-			logger.LogError(ctx, fmt.Sprintf("Channel #%d failed to update video async tasks: %s", channelId, err.Error()))
+	channelIDs := make([]int, 0, len(taskChannelM))
+	for channelID := range taskChannelM {
+		channelIDs = append(channelIDs, channelID)
+	}
+	sort.Ints(channelIDs)
+
+	var wg sync.WaitGroup
+	for _, channelId := range channelIDs {
+		taskIds := taskChannelM[channelId]
+		if len(taskIds) == 0 {
+			continue
 		}
+		taskIds = append([]string(nil), taskIds...)
+
+		wg.Add(1)
+		gopool.Go(func() {
+			defer wg.Done()
+			if err := updateVideoTasks(ctx, platform, channelId, taskIds, taskM); err != nil {
+				logger.LogError(ctx, fmt.Sprintf("Channel #%d failed to update video async tasks: %s", channelId, err.Error()))
+			}
+		})
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	return nil
 }
 
 func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, channelId int, taskIds []string, taskM map[string]*model.Task) error {
 	logger.LogInfo(ctx, fmt.Sprintf("Channel #%d pending video tasks: %d", channelId, len(taskIds)))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if len(taskIds) == 0 {
 		return nil
 	}
-	cacheGetChannel, err := model.CacheGetChannel(channelId)
+
+	// 一次性获取渠道信息（避免重复查询）
+	ch, err := model.CacheGetChannel(channelId)
 	if err != nil {
-		// Collect DB primary key IDs for bulk update (taskIds are upstream IDs, not task_id column values)
-		var failedIDs []int64
+		failedTasks := make([]*model.Task, 0, len(taskIds))
 		for _, upstreamID := range taskIds {
 			if t, ok := taskM[upstreamID]; ok {
-				failedIDs = append(failedIDs, t.ID)
+				failedTasks = append(failedTasks, t)
 			}
 		}
-		errUpdate := model.TaskBulkUpdateByID(failedIDs, map[string]any{
-			"fail_reason": fmt.Sprintf("Failed to get channel info, channel ID: %d", channelId),
-			"status":      "FAILURE",
-			"progress":    "100%",
-		})
-		if errUpdate != nil {
-			common.SysLog(fmt.Sprintf("UpdateVideoTask error: %v", errUpdate))
-		}
+		failTasksWithRefund(ctx, failedTasks, fmt.Sprintf("Failed to get channel info, channel ID: %d", channelId))
 		return fmt.Errorf("CacheGetChannel failed: %w", err)
 	}
+
 	adaptor := GetTaskAdaptorFunc(platform)
 	if adaptor == nil {
 		return fmt.Errorf("video adaptor not found")
 	}
 	info := &relaycommon.RelayInfo{}
 	info.ChannelMeta = &relaycommon.ChannelMeta{
-		ChannelBaseUrl: cacheGetChannel.GetBaseURL(),
+		ChannelBaseUrl: ch.GetBaseURL(),
 	}
-	info.ApiKey = cacheGetChannel.Key
+	info.ApiKey = ch.Key
 	adaptor.Init(info)
+<<<<<<< HEAD
+
+	// 检查是否启用并发处理
+	workers := constant.TaskConcurrentWorkers
+	if workers <= 1 {
+		// 串行处理（保持向后兼容）
+		return updateVideoTasksSerial(ctx, adaptor, ch, taskIds, taskM)
+	}
+
+	// 并发处理
+	return updateVideoTasksConcurrent(ctx, adaptor, ch, taskIds, taskM, workers)
+}
+
+// updateVideoTasksSerial 串行处理视频任务（原始逻辑，保持向后兼容）
+func updateVideoTasksSerial(ctx context.Context, adaptor TaskPollingAdaptor, ch *model.Channel, taskIds []string, taskM map[string]*model.Task) error {
+	itemInterval := time.Duration(constant.TaskItemInterval) * time.Millisecond
 	for _, taskId := range taskIds {
-		if err := updateVideoSingleTask(ctx, adaptor, cacheGetChannel, taskId, taskM); err != nil {
+		if err := updateVideoSingleTask(ctx, adaptor, ch, taskId, taskM); err != nil {
 			logger.LogError(ctx, fmt.Sprintf("Failed to update video task %s: %s", taskId, err.Error()))
 		}
-		// sleep 1 second between each task to avoid hitting rate limits of upstream platforms
-		time.Sleep(1 * time.Second)
+		time.Sleep(itemInterval)
 	}
 	return nil
 }
 
+// updateVideoTasksConcurrent 并发处理视频任务（Worker池模式）
+func updateVideoTasksConcurrent(ctx context.Context, adaptor TaskPollingAdaptor, ch *model.Channel, taskIds []string, taskM map[string]*model.Task, workers int) error {
+	// 创建任务队列
+	taskQueue := make(chan string, len(taskIds))
+	for _, id := range taskIds {
+		taskQueue <- id
+	}
+	close(taskQueue)
+
+	// Worker池并发处理
+	var wg sync.WaitGroup
+	errCount := int32(0)
+	itemInterval := time.Duration(constant.TaskItemInterval) * time.Millisecond
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(workerID int) {
+			defer wg.Done()
+
+			// 每个worker的限流器（避免瞬间发送大量请求）
+			limiter := time.NewTicker(itemInterval)
+			defer limiter.Stop()
+
+			for taskId := range taskQueue {
+				<-limiter.C // 限流
+
+				if err := updateVideoSingleTask(ctx, adaptor, ch, taskId, taskM); err != nil {
+					logger.LogError(ctx, fmt.Sprintf("Worker #%d failed to update task %s: %s", workerID, taskId, err.Error()))
+					atomic.AddInt32(&errCount, 1)
+				} else {
+					logger.LogDebug(ctx, "Worker #%d updated task %s", workerID, taskId)
+				}
+			}
+		}(i)
+=======
+	disablePollingSleep := cacheGetChannel.GetOtherSettings().DisableTaskPollingSleep
+	for i, taskId := range taskIds {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := updateVideoSingleTask(ctx, adaptor, cacheGetChannel, taskId, taskM); err != nil {
+			logger.LogError(ctx, fmt.Sprintf("Failed to update video task %s: %s", taskId, err.Error()))
+		}
+		if disablePollingSleep || i == len(taskIds)-1 {
+			continue
+		}
+
+		// sleep 1 second between tasks for this channel only.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(1 * time.Second):
+		}
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+	}
+
+	wg.Wait()
+
+	// 统计错误
+	if errCount > 0 {
+		logger.LogWarn(ctx, fmt.Sprintf("Channel #%d: %d/%d tasks failed", ch.Id, errCount, len(taskIds)))
+	}
+
+	return nil
+}
+
 func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *model.Channel, taskId string, taskM map[string]*model.Task) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	baseURL := constant.ChannelBaseURLs[ch.Type]
 	if ch.GetBaseURL() != "" {
 		baseURL = ch.GetBaseURL()
@@ -372,7 +701,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		return fmt.Errorf("readAll failed for task %s: %w", taskId, err)
 	}
 
-	logger.LogDebug(ctx, fmt.Sprintf("updateVideoSingleTask response: %s", string(responseBody)))
+	logger.LogDebug(ctx, "updateVideoSingleTask response: %s", responseBody)
 
 	snap := task.Snapshot()
 
@@ -380,7 +709,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	// try parse as New API response format
 	var responseItems dto.TaskResponse[model.Task]
 	if err = common.Unmarshal(responseBody, &responseItems); err == nil && responseItems.IsSuccess() {
-		logger.LogDebug(ctx, fmt.Sprintf("updateVideoSingleTask parsed as new api response format: %+v", responseItems))
+		logger.LogDebug(ctx, "updateVideoSingleTask parsed as new api response format: %+v", responseItems)
 		t := responseItems.Data
 		taskResult.TaskID = t.TaskID
 		taskResult.Status = string(t.Status)
@@ -394,7 +723,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 
 	task.Data = redactVideoResponseBody(responseBody)
 
-	logger.LogDebug(ctx, fmt.Sprintf("updateVideoSingleTask taskResult: %+v", taskResult))
+	logger.LogDebug(ctx, "updateVideoSingleTask taskResult: %+v", taskResult)
 
 	now := time.Now().Unix()
 	if taskResult.Status == "" {
@@ -488,7 +817,7 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		}
 	} else {
 		// No changes, skip update
-		logger.LogDebug(ctx, fmt.Sprintf("No update needed for task %s", task.TaskID))
+		logger.LogDebug(ctx, "No update needed for task %s", task.TaskID)
 	}
 
 	if shouldSettle {

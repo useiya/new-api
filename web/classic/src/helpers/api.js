@@ -211,18 +211,13 @@ export const processModelsData = (data, currentModel) => {
 
 // 处理分组数据
 export const processGroupsData = (data, userGroup) => {
-  let groupOptions = Object.entries(data).map(([group, info]) => {
-    const description = info.desc || group;
-    return {
-      label:
-        description.length > 20
-          ? description.substring(0, 20) + '...'
-          : description,
-      value: group,
-      ratio: info.ratio,
-      fullLabel: description,
-    };
-  });
+  let groupOptions = Object.entries(data).map(([group, info]) => ({
+    label:
+      info.desc.length > 20 ? info.desc.substring(0, 20) + '...' : info.desc,
+    value: group,
+    ratio: info.ratio,
+    fullLabel: info.desc,
+  }));
 
   if (groupOptions.length === 0) {
     groupOptions = [

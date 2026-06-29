@@ -17,8 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMemo, useState } from 'react'
-import { CalendarDays } from 'lucide-react'
+import {
+  CalendarDays,
+  CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Clock,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import type { DateRange } from 'react-day-picker'
 import dayjs from '@/lib/dayjs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -36,14 +45,56 @@ interface CompactDateTimeRangePickerProps {
   className?: string
 }
 
-function toInputValue(date?: Date): string {
-  return date ? dayjs(date).format('YYYY-MM-DDTHH:mm') : ''
+function toDateRange(start?: Date, end?: Date): DateRange | undefined {
+  if (!start && !end) return undefined
+  return { from: start, to: end }
 }
 
-function fromInputValue(value: string): Date | undefined {
-  if (!value) return undefined
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? undefined : date
+function toTimeValue(date?: Date, fallback = '00:00:00'): string {
+  return date ? dayjs(date).format('HH:mm:ss') : fallback
+}
+
+function mergeDateAndTime(date: Date, time: string): Date {
+  const [hour = 0, minute = 0, second = 0] = time
+    .split(':')
+    .map((part) => Number(part))
+
+  return dayjs(date)
+    .hour(Number.isNaN(hour) ? 0 : hour)
+    .minute(Number.isNaN(minute) ? 0 : minute)
+    .second(Number.isNaN(second) ? 0 : second)
+    .millisecond(0)
+    .toDate()
+}
+
+function isSameDay(a?: Date, b?: Date): boolean {
+  return Boolean(a && b && dayjs(a).isSame(b, 'day'))
+}
+
+function isDayBetween(date: Date, from?: Date, to?: Date): boolean {
+  if (!from || !to) return false
+  return (
+    dayjs(date).isAfter(dayjs(from), 'day') &&
+    dayjs(date).isBefore(dayjs(to), 'day')
+  )
+}
+
+function monthCells(month: dayjs.Dayjs): Array<Date | undefined> {
+  const monthStart = month.startOf('month')
+  const leadingBlanks = monthStart.day()
+  const daysInMonth = monthStart.daysInMonth()
+  const cells: Array<Date | undefined> = Array.from(
+    { length: leadingBlanks },
+    () => undefined
+  )
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push(monthStart.date(day).toDate())
+  }
+
+  const trailingBlanks = (7 - (cells.length % 7)) % 7
+  cells.push(...Array.from({ length: trailingBlanks }, () => undefined))
+  return cells
 }
 
 export function CompactDateTimeRangePicker({
@@ -52,17 +103,21 @@ export function CompactDateTimeRangePicker({
   onChange,
   className,
 }: CompactDateTimeRangePickerProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
-  const [draftStart, setDraftStart] = useState(toInputValue(start))
-  const [draftEnd, setDraftEnd] = useState(toInputValue(end))
+  const [draftRange, setDraftRange] = useState<DateRange | undefined>(
+    toDateRange(start, end)
+  )
+  const [draftStartTime, setDraftStartTime] = useState(toTimeValue(start))
+  const [draftEndTime, setDraftEndTime] = useState(
+    toTimeValue(end, '23:59:59')
+  )
+  const [visibleMonth, setVisibleMonth] = useState(() =>
+    dayjs(start ?? new Date()).startOf('month')
+  )
 
   const label = useMemo(() => {
     if (!start && !end) return t('Date Range')
-    // The popover's <input type="datetime-local"> only supports minute
-    // precision, so seconds are always 00 (manual pick) or 59 (preset
-    // end-of-day). Hide them in the trigger label to keep the button
-    // width compact while still showing the meaningful timestamp.
     const startText = start ? dayjs(start).format('YYYY-MM-DD HH:mm') : '-'
     const endText = end ? dayjs(end).format('YYYY-MM-DD HH:mm') : '-'
     return `${startText} ~ ${endText}`
@@ -70,18 +125,52 @@ export function CompactDateTimeRangePicker({
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
-      setDraftStart(toInputValue(start))
-      setDraftEnd(toInputValue(end))
+      setDraftRange(toDateRange(start, end))
+      setDraftStartTime(toTimeValue(start))
+      setDraftEndTime(toTimeValue(end, '23:59:59'))
+      setVisibleMonth(dayjs(start ?? new Date()).startOf('month'))
     }
     setOpen(nextOpen)
   }
 
-  const applyDraft = () => {
+  const commitDraft = (
+    range: DateRange | undefined,
+    startTime = draftStartTime,
+    endTime = draftEndTime
+  ) => {
+    if (!range?.from || !range?.to) return
     onChange({
-      start: fromInputValue(draftStart),
-      end: fromInputValue(draftEnd),
+      start: mergeDateAndTime(range.from, startTime),
+      end: mergeDateAndTime(range.to, endTime),
     })
-    setOpen(false)
+  }
+
+  const handleRangeSelect = (range: DateRange | undefined) => {
+    setDraftRange(range)
+    commitDraft(range)
+  }
+
+  const handleDayClick = (date: Date) => {
+    if (!draftRange?.from || draftRange.to) {
+      setDraftRange({ from: date, to: undefined })
+      return
+    }
+
+    const nextRange = dayjs(date).isBefore(draftRange.from, 'day')
+      ? { from: date, to: draftRange.from }
+      : { from: draftRange.from, to: date }
+
+    handleRangeSelect(nextRange)
+  }
+
+  const handleStartTimeChange = (value: string) => {
+    setDraftStartTime(value)
+    commitDraft(draftRange, value, draftEndTime)
+  }
+
+  const handleEndTimeChange = (value: string) => {
+    setDraftEndTime(value)
+    commitDraft(draftRange, draftStartTime, value)
   }
 
   const applyPreset = (kind: 'today' | '7d' | 'week' | '30d' | 'month') => {
@@ -109,10 +198,109 @@ export function CompactDateTimeRangePicker({
       },
     }
     const range = presets[kind]
-    setDraftStart(toInputValue(range.start))
-    setDraftEnd(toInputValue(range.end))
+    setDraftRange(toDateRange(range.start, range.end))
+    setDraftStartTime(toTimeValue(range.start))
+    setDraftEndTime(toTimeValue(range.end))
     onChange(range)
     setOpen(false)
+  }
+
+  const startDateText = draftRange?.from
+    ? dayjs(draftRange.from).format('YYYY-MM-DD')
+    : '---- -- --'
+  const endDateText = draftRange?.to
+    ? dayjs(draftRange.to).format('YYYY-MM-DD')
+    : '---- -- --'
+  const weekdayLabels = Array.from({ length: 7 }, (_, index) =>
+    new Intl.DateTimeFormat(i18n.language, { weekday: 'narrow' }).format(
+      new Date(2026, 5, index + 7)
+    )
+  )
+
+  const renderMonthPanel = (month: dayjs.Dayjs, offset: number) => {
+    const setPanelMonth = (nextMonth: dayjs.Dayjs) => {
+      setVisibleMonth(nextMonth.startOf('month').subtract(offset, 'month'))
+    }
+
+    const title = i18n.language.startsWith('zh')
+      ? month.format('YYYY年 M月')
+      : month.format('MMMM YYYY')
+
+    return (
+      <div className='flex min-w-0 flex-col gap-5'>
+        <div className='grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-3'>
+          <button
+            type='button'
+            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            onClick={() => setPanelMonth(month.subtract(1, 'year'))}
+            aria-label={t('Previous year')}
+          >
+            <ChevronsLeft className='size-5' />
+          </button>
+          <button
+            type='button'
+            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            onClick={() => setPanelMonth(month.subtract(1, 'month'))}
+            aria-label={t('Previous month')}
+          >
+            <ChevronLeft className='size-5' />
+          </button>
+          <div className='text-center text-lg font-semibold tabular-nums'>
+            {title}
+          </div>
+          <button
+            type='button'
+            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            onClick={() => setPanelMonth(month.add(1, 'month'))}
+            aria-label={t('Next month')}
+          >
+            <ChevronRight className='size-5' />
+          </button>
+          <button
+            type='button'
+            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            onClick={() => setPanelMonth(month.add(1, 'year'))}
+            aria-label={t('Next year')}
+          >
+            <ChevronsRight className='size-5' />
+          </button>
+        </div>
+
+        <div className='grid grid-cols-7 border-b pb-3 text-center text-base font-semibold text-muted-foreground'>
+          {weekdayLabels.map((weekday, index) => (
+            <div key={`${weekday}-${index}`}>{weekday}</div>
+          ))}
+        </div>
+
+        <div className='grid grid-cols-7 gap-y-2 text-center text-base tabular-nums'>
+          {monthCells(month).map((date, index) => {
+            if (!date) {
+              return <div key={`blank-${index}`} className='h-10' />
+            }
+
+            const selectedStart = isSameDay(date, draftRange?.from)
+            const selectedEnd = isSameDay(date, draftRange?.to)
+            const inRange = isDayBetween(date, draftRange?.from, draftRange?.to)
+
+            return (
+              <button
+                key={date.toISOString()}
+                type='button'
+                className={cn(
+                  'mx-auto flex size-10 items-center justify-center rounded-lg hover:bg-muted',
+                  inRange && 'w-full rounded-none bg-blue-50',
+                  (selectedStart || selectedEnd) &&
+                    'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground'
+                )}
+                onClick={() => handleDayClick(date)}
+              >
+                {dayjs(date).date()}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -123,7 +311,7 @@ export function CompactDateTimeRangePicker({
             type='button'
             variant='outline'
             className={cn(
-              'w-full justify-start gap-2 px-2.5 font-mono text-xs font-normal',
+              'w-full justify-start gap-2 px-2.5 text-sm leading-5 font-normal tabular-nums',
               !start && !end && 'text-muted-foreground',
               className
             )}
@@ -135,43 +323,51 @@ export function CompactDateTimeRangePicker({
       </PopoverTrigger>
       <PopoverContent
         align='start'
-        className='w-[min(520px,calc(100vw-2rem))] p-3'
+        className='w-[min(760px,calc(100vw-2rem))] overflow-hidden p-0'
       >
-        <div className='space-y-3'>
-          <div className='grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-end'>
-            <div className='space-y-1.5'>
-              <div className='text-muted-foreground text-xs'>
-                {t('Start Time')}
-              </div>
+        <div className='flex flex-col'>
+          <div className='grid grid-cols-1 gap-8 p-5 md:grid-cols-2'>
+            {renderMonthPanel(visibleMonth, 0)}
+            {renderMonthPanel(visibleMonth.add(1, 'month'), 1)}
+          </div>
+
+          <div className='border-border grid gap-0 border-t md:grid-cols-2'>
+            <div className='flex min-w-0 items-center gap-3 px-5 py-3'>
+              <CalendarIcon className='text-foreground size-4 shrink-0' />
+              <span className='text-base font-semibold tabular-nums'>
+                {startDateText}
+              </span>
+              <Clock className='text-muted-foreground ml-auto size-4 shrink-0' />
               <Input
-                type='datetime-local'
-                value={draftStart}
-                onChange={(e) => setDraftStart(e.target.value)}
-                className='h-8 font-mono text-xs'
+                type='time'
+                step='1'
+                value={draftStartTime}
+                onChange={(event) => handleStartTimeChange(event.target.value)}
+                className='h-8 w-[110px] border-0 bg-transparent p-0 text-base shadow-none focus-visible:ring-0'
               />
             </div>
-            <span className='text-muted-foreground hidden pb-2 text-xs sm:block'>
-              ~
-            </span>
-            <div className='space-y-1.5'>
-              <div className='text-muted-foreground text-xs'>
-                {t('End Time')}
-              </div>
+            <div className='border-border flex min-w-0 items-center gap-3 border-t px-5 py-3 md:border-t-0 md:border-l'>
+              <CalendarIcon className='text-foreground size-4 shrink-0' />
+              <span className='text-base font-semibold tabular-nums'>
+                {endDateText}
+              </span>
+              <Clock className='text-muted-foreground ml-auto size-4 shrink-0' />
               <Input
-                type='datetime-local'
-                value={draftEnd}
-                onChange={(e) => setDraftEnd(e.target.value)}
-                className='h-8 font-mono text-xs'
+                type='time'
+                step='1'
+                value={draftEndTime}
+                onChange={(event) => handleEndTimeChange(event.target.value)}
+                className='h-8 w-[110px] border-0 bg-transparent p-0 text-base shadow-none focus-visible:ring-0'
               />
             </div>
           </div>
 
-          <div className='flex flex-wrap gap-1.5'>
+          <div className='border-border grid grid-cols-2 gap-2 border-t p-3 sm:grid-cols-5'>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='h-7 flex-1 px-2 text-xs'
+              className='h-9 rounded-xl px-3 text-sm font-semibold'
               onClick={() => applyPreset('today')}
             >
               {t('Today')}
@@ -180,43 +376,37 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-7 flex-1 px-2 text-xs'
+              className='h-9 rounded-xl px-3 text-sm font-semibold'
               onClick={() => applyPreset('7d')}
             >
-              {t('7 Days')}
+              {t('Last 7 days')}
             </Button>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='h-7 flex-1 px-2 text-xs'
+              className='h-9 rounded-xl px-3 text-sm font-semibold'
               onClick={() => applyPreset('week')}
             >
-              {t('This week')}
+              {t('Current week')}
             </Button>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='h-7 flex-1 px-2 text-xs'
+              className='h-9 rounded-xl px-3 text-sm font-semibold'
               onClick={() => applyPreset('30d')}
             >
-              {t('30 Days')}
+              {t('Last 30 days')}
             </Button>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='h-7 flex-1 px-2 text-xs'
+              className='h-9 rounded-xl px-3 text-sm font-semibold'
               onClick={() => applyPreset('month')}
             >
-              {t('This month')}
-            </Button>
-          </div>
-
-          <div className='flex justify-end'>
-            <Button size='sm' className='h-8' onClick={applyDraft}>
-              {t('Confirm')}
+              {t('Current month')}
             </Button>
           </div>
         </div>

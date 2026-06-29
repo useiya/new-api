@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { IconGift } from '@douyinfe/semi-icons';
 import { useMinimumLoadingTime } from '../../hooks/common/useMinimumLoadingTime';
+import { useActualTheme } from '../../context/Theme';
 import { getCurrencyConfig } from '../../helpers/render';
 import SubscriptionPlansCard from './SubscriptionPlansCard';
 
@@ -96,11 +97,13 @@ const RechargeCard = ({
   activeSubscriptions = [],
   allSubscriptions = [],
   reloadSubscriptionSelf,
+  enableRedemption = true,
 }) => {
   const onlineFormApiRef = useRef(null);
   const redeemFormApiRef = useRef(null);
   const initialTabSetRef = useRef(false);
   const showAmountSkeleton = useMinimumLoadingTime(amountLoading);
+  const actualTheme = useActualTheme();
   const [activeTab, setActiveTab] = useState('topup');
   const shouldShowSubscription =
     !subscriptionLoading && subscriptionPlans.length > 0;
@@ -354,9 +357,18 @@ const RechargeCard = ({
                                       }}
                                     />
                                   ) : payMethod.type === 'waffo_pancake' ? (
-                                    <CreditCard
-                                      size={18}
-                                      color='var(--semi-color-primary)'
+                                    <img
+                                      src={
+                                        actualTheme === 'dark'
+                                          ? '/waffo-logo-dark.svg'
+                                          : '/waffo-logo-light.svg'
+                                      }
+                                      alt='Waffo'
+                                      style={{
+                                        width: 18,
+                                        height: 18,
+                                        objectFit: 'contain',
+                                      }}
                                     />
                                   ) : (
                                     <CreditCard
@@ -437,19 +449,32 @@ const RechargeCard = ({
 
                       // 根据当前货币类型换算显示金额和数量
                       const { symbol, rate, type } = getCurrencyConfig();
-                      let displayValue = preset.value; // 显示的数量
-                      const displayActualPay = actualPay;
-                      const displaySave = save;
+                      const statusStr = localStorage.getItem('status');
+                      let usdRate = 7; // 默认CNY汇率
+                      try {
+                        if (statusStr) {
+                          const s = JSON.parse(statusStr);
+                          usdRate = s?.usd_exchange_rate || 7;
+                        }
+                      } catch (e) {}
 
-                      if (type === 'CNY') {
-                        // 数量转 CNY，实付金额保持和上方“实付金额”一致
-                        displayValue = preset.value * rate;
+                      let displayValue = preset.value; // 显示的数量
+                      let displayActualPay = actualPay;
+                      let displaySave = save;
+
+                      if (type === 'USD') {
+                        // 数量保持USD，价格从CNY转USD
+                        displayActualPay = actualPay / usdRate;
+                        displaySave = save / usdRate;
+                      } else if (type === 'CNY') {
+                        // 数量转CNY，价格已是CNY
+                        displayValue = preset.value * usdRate;
                       } else if (type === 'CUSTOM') {
-                        // 数量转自定义货币，实付金额保持和上方“实付金额”一致
+                        // 数量和价格都转自定义货币
                         displayValue = preset.value * rate;
+                        displayActualPay = (actualPay / usdRate) * rate;
+                        displaySave = (save / usdRate) * rate;
                       }
-                      const shouldShowSave =
-                        hasDiscount && Number(displaySave.toFixed(2)) > 0;
 
                       return (
                         <Card
@@ -498,14 +523,11 @@ const RechargeCard = ({
                                 margin: '4px 0',
                               }}
                             >
-                              {t('实付')} {displayActualPay.toFixed(2)}{' '}
-                              {t('元')}
-                              {shouldShowSave && (
-                                <>
-                                  ，{t('节省')} {displaySave.toFixed(2)}{' '}
-                                  {t('元')}
-                                </>
-                              )}
+                              {t('实付')} {symbol}
+                              {displayActualPay.toFixed(2)}，
+                              {hasDiscount
+                                ? `${t('节省')} ${symbol}${displaySave.toFixed(2)}`
+                                : `${t('节省')} ${symbol}0.00`}
                             </div>
                           </div>
                         </Card>
@@ -556,57 +578,66 @@ const RechargeCard = ({
       </Card>
 
       {/* 兑换码充值 */}
-      <Card
-        className='!rounded-xl w-full'
-        title={
-          <Text type='tertiary' strong>
-            {t('兑换码充值')}
-          </Text>
-        }
-      >
-        <Form
-          getFormApi={(api) => (redeemFormApiRef.current = api)}
-          initValues={{ redemptionCode: redemptionCode }}
+      {enableRedemption ? (
+        <Card
+          className='!rounded-xl w-full'
+          title={
+            <Text type='tertiary' strong>
+              {t('兑换码充值')}
+            </Text>
+          }
         >
-          <Form.Input
-            field='redemptionCode'
-            noLabel={true}
-            placeholder={t('请输入兑换码')}
-            value={redemptionCode}
-            onChange={(value) => setRedemptionCode(value)}
-            prefix={<IconGift />}
-            suffix={
-              <div className='flex items-center gap-2'>
-                <Button
-                  type='primary'
-                  theme='solid'
-                  onClick={topUp}
-                  loading={isSubmitting}
-                >
-                  {t('兑换额度')}
-                </Button>
-              </div>
-            }
-            showClear
-            style={{ width: '100%' }}
-            extraText={
-              topUpLink && (
-                <Text type='tertiary'>
-                  {t('在找兑换码？')}
-                  <Text
-                    type='secondary'
-                    underline
-                    className='cursor-pointer'
-                    onClick={openTopUpLink}
+          <Form
+            getFormApi={(api) => (redeemFormApiRef.current = api)}
+            initValues={{ redemptionCode: redemptionCode }}
+          >
+            <Form.Input
+              field='redemptionCode'
+              noLabel={true}
+              placeholder={t('请输入兑换码')}
+              value={redemptionCode}
+              onChange={(value) => setRedemptionCode(value)}
+              prefix={<IconGift />}
+              suffix={
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='primary'
+                    theme='solid'
+                    onClick={topUp}
+                    loading={isSubmitting}
                   >
-                    {t('购买兑换码')}
+                    {t('兑换额度')}
+                  </Button>
+                </div>
+              }
+              showClear
+              style={{ width: '100%' }}
+              extraText={
+                topUpLink && (
+                  <Text type='tertiary'>
+                    {t('在找兑换码？')}
+                    <Text
+                      type='secondary'
+                      underline
+                      className='cursor-pointer'
+                      onClick={openTopUpLink}
+                    >
+                      {t('购买兑换码')}
+                    </Text>
                   </Text>
-                </Text>
-              )
-            }
-          />
-        </Form>
-      </Card>
+                )
+              }
+            />
+          </Form>
+        </Card>
+      ) : (
+        <Banner
+          type='warning'
+          description={t('兑换码功能已禁用，管理员需先确认合规声明。')}
+          closeIcon={null}
+          className='!rounded-xl'
+        />
+      )}
     </Space>
   );
 

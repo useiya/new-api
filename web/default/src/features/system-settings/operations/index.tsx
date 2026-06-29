@@ -16,38 +16,71 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMemo } from 'react'
-import { useParams } from '@tanstack/react-router'
-import { useTranslation } from 'react-i18next'
 import { useStatus } from '@/hooks/use-status'
-import { getOptionValue, useSystemOptions } from '../hooks/use-system-options'
+import { SettingsPage } from '../components/settings-page'
 import type { OperationsSettings } from '../types'
 import {
   OPERATIONS_DEFAULT_SECTION,
   getOperationsSectionContent,
+  getOperationsSectionMeta,
 } from './section-registry.tsx'
 
 const defaultOperationsSettings: OperationsSettings = {
+<<<<<<< HEAD
   RetryTimes: 0,
+  MaxChannelAttempts: 3,
+  UserMaxConcurrentRequests: 0,
+  RelayRateLimitEnabled: true,
+  RelayPreAuthRateLimitNum: 120,
+  RelayPreAuthRateLimitDuration: 60,
+  RelayModelsRateLimitNum: 60,
+  RelayModelsRateLimitDuration: 60,
+  RelayTextRateLimitNum: 60,
+  RelayTextRateLimitDuration: 60,
+  RelayEmbeddingRateLimitNum: 60,
+  RelayEmbeddingRateLimitDuration: 60,
+  RelayImageRateLimitNum: 10,
+  RelayImageRateLimitDuration: 60,
+  RelayAudioRateLimitNum: 10,
+  RelayAudioRateLimitDuration: 60,
+  RelayRealtimeRateLimitNum: 5,
+  RelayRealtimeRateLimitDuration: 60,
+  RelayTaskRateLimitNum: 10,
+  RelayTaskRateLimitDuration: 60,
+  RelayRequestBodyLimitEnabled: true,
+  RelayModelsBodyLimitMB: 1,
+  RelayTextBodyLimitMB: 8,
+  RelayEmbeddingBodyLimitMB: 8,
+  RelayImageBodyLimitMB: 32,
+  RelayAudioBodyLimitMB: 64,
+  RelayRealtimeBodyLimitMB: 4,
+  RelayTaskBodyLimitMB: 32,
+  CompressedRequestGuardEnabled: true,
+  CompressedRequestMaxRatio: 80,
+  RelayActiveConnectionLimitEnabled: true,
+  RelayRealtimeActiveConnLimit: 2,
+  RelayStreamActiveConnLimit: 10,
+  RelayAttackModeEnabled: false,
+  AttackModeRateLimitPercent: 50,
+  AttackModeBodyLimitPercent: 50,
+  AttackModeActiveConnLimitPercent: 50,
+  AttackModeCompressedMaxRatio: 20,
+  AttackModeResponseBodyLimitMB: 0,
+  AttackModeDisableModels: false,
+=======
+>>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
   DefaultCollapseSidebar: false,
   DemoSiteEnabled: false,
   SelfUseModeEnabled: false,
-  ChannelDisableThreshold: '',
   QuotaRemindThreshold: '',
-  AutomaticDisableChannelEnabled: false,
-  AutomaticEnableChannelEnabled: false,
-  AutomaticDisableKeywords: '',
-  AutomaticDisableStatusCodes: '401',
-  AutomaticRetryStatusCodes:
-    '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
-  'monitor_setting.auto_test_channel_enabled': false,
-  'monitor_setting.auto_test_channel_minutes': 10,
   SMTPServer: '',
   SMTPPort: '',
   SMTPAccount: '',
   SMTPFrom: '',
   SMTPToken: '',
   SMTPSSLEnabled: false,
+  SMTPStartTLSEnabled: false,
+  SMTPInsecureSkipVerify: false,
   SMTPForceAuthLogin: false,
   WorkerUrl: '',
   WorkerValidKey: '',
@@ -68,46 +101,20 @@ const defaultOperationsSettings: OperationsSettings = {
 }
 
 export function OperationsSettings() {
-  const { t } = useTranslation()
-  const { data, isLoading } = useSystemOptions()
   const { status } = useStatus()
-  const params = useParams({
-    from: '/_authenticated/system-settings/operations/$section',
-  })
-
-  const settings = useMemo(
-    () => getOptionValue(data?.data, defaultOperationsSettings),
-    [data?.data]
-  )
-
-  if (isLoading) {
-    return (
-      <div className='text-muted-foreground flex h-full w-full flex-1 items-center justify-center'>
-        {t('Loading maintenance settings...')}
-      </div>
-    )
-  }
-
-  const activeSection = (params?.section ?? OPERATIONS_DEFAULT_SECTION) as
-    | 'behavior'
-    | 'monitoring'
-    | 'email'
-    | 'worker'
-    | 'logs'
-    | 'performance'
-    | 'update-checker'
-  const sectionContent = getOperationsSectionContent(
-    activeSection,
-    settings,
-    status?.version as string | undefined,
-    status?.start_time as number | null | undefined
-  )
 
   return (
-    <div className='flex h-full w-full flex-1 flex-col'>
-      <div className='faded-bottom h-full w-full overflow-y-auto scroll-smooth pe-4 pb-12'>
-        <div className='space-y-4'>{sectionContent}</div>
-      </div>
-    </div>
+    <SettingsPage
+      routePath='/_authenticated/system-settings/operations/$section'
+      defaultSettings={defaultOperationsSettings}
+      defaultSection={OPERATIONS_DEFAULT_SECTION}
+      getSectionContent={getOperationsSectionContent}
+      getSectionMeta={getOperationsSectionMeta}
+      extraArgs={[
+        status?.version as string | undefined,
+        status?.start_time as number | null | undefined,
+      ]}
+      loadingMessage='Loading maintenance settings...'
+    />
   )
 }

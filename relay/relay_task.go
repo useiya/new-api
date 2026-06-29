@@ -27,7 +27,115 @@ type TaskSubmitResult struct {
 	TaskData       []byte
 	Platform       constant.TaskPlatform
 	Quota          int
+	Response       *taskSubmitResponse
 	//PerCallPrice   types.PriceData
+}
+
+type taskSubmitResponse struct {
+	StatusCode int
+	Header     http.Header
+	Body       []byte
+}
+
+type taskSubmitResponseCapture struct {
+	gin.ResponseWriter
+	header http.Header
+	body   bytes.Buffer
+	status int
+	size   int
+}
+
+func newTaskSubmitResponseCapture(original gin.ResponseWriter) *taskSubmitResponseCapture {
+	return &taskSubmitResponseCapture{
+		ResponseWriter: original,
+		header:         make(http.Header),
+		status:         http.StatusOK,
+		size:           -1,
+	}
+}
+
+func (w *taskSubmitResponseCapture) Header() http.Header {
+	return w.header
+}
+
+func (w *taskSubmitResponseCapture) WriteHeader(code int) {
+	if code > 0 && w.status != code {
+		if w.Written() {
+			return
+		}
+		w.status = code
+	}
+}
+
+func (w *taskSubmitResponseCapture) WriteHeaderNow() {
+	if !w.Written() {
+		w.size = 0
+	}
+}
+
+func (w *taskSubmitResponseCapture) Write(data []byte) (int, error) {
+	w.WriteHeaderNow()
+	n, err := w.body.Write(data)
+	w.size += n
+	return n, err
+}
+
+func (w *taskSubmitResponseCapture) WriteString(s string) (int, error) {
+	w.WriteHeaderNow()
+	n, err := w.body.WriteString(s)
+	w.size += n
+	return n, err
+}
+
+func (w *taskSubmitResponseCapture) Status() int {
+	return w.status
+}
+
+func (w *taskSubmitResponseCapture) Size() int {
+	return w.size
+}
+
+func (w *taskSubmitResponseCapture) Written() bool {
+	return w.size != -1
+}
+
+func (w *taskSubmitResponseCapture) Flush() {
+	// Intentionally no-op: task submit responses must not be sent to clients
+	// before the local task record has been inserted and billing has settled.
+}
+
+func (w *taskSubmitResponseCapture) Pusher() http.Pusher {
+	return nil
+}
+
+func (w *taskSubmitResponseCapture) captured() *taskSubmitResponse {
+	return &taskSubmitResponse{
+		StatusCode: w.status,
+		Header:     w.header.Clone(),
+		Body:       append([]byte(nil), w.body.Bytes()...),
+	}
+}
+
+func (r *TaskSubmitResult) WriteResponse(c *gin.Context) error {
+	if r == nil || r.Response == nil {
+		return nil
+	}
+	for key, values := range r.Response.Header {
+		for _, value := range values {
+			c.Writer.Header().Add(key, value)
+		}
+	}
+	statusCode := r.Response.StatusCode
+	if statusCode == 0 {
+		statusCode = http.StatusOK
+	}
+	c.Writer.WriteHeader(statusCode)
+	if len(r.Response.Body) == 0 {
+		c.Writer.WriteHeaderNow()
+		return nil
+	}
+	_, err := c.Writer.Write(r.Response.Body)
+	return err
 }
 
 // ResolveOriginTask 处理基于已有任务的提交（remix / continuation）：
@@ -223,6 +331,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	}
 	if resp != nil && resp.StatusCode != http.StatusOK {
 		responseBody, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
 		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", string(responseBody)), "fail_to_fetch_task", resp.StatusCode)
 	}
 
@@ -234,8 +343,14 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	ratiosJSON, _ := common.Marshal(otherRatios)
 	c.Header("X-New-Api-Other-Ratios", string(ratiosJSON))
 
-	// 11. 解析响应
+	// 11. 解析响应。各 task adaptor 会调用 c.JSON；这里先捕获响应，
+	// 控制器完成本地任务入库与结算后再统一写回客户端，避免“上游已成功
+	// 但本地任务记录失败时仍返回成功且已扣费”的不可追踪状态。
+	originalWriter := c.Writer
+	responseCapture := newTaskSubmitResponseCapture(originalWriter)
+	c.Writer = responseCapture
 	upstreamTaskID, taskData, taskErr := adaptor.DoResponse(c, resp, info)
+	c.Writer = originalWriter
 	if taskErr != nil {
 		return nil, taskErr
 	}
@@ -254,6 +369,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		TaskData:       taskData,
 		Platform:       platform,
 		Quota:          finalQuota,
+		Response:       responseCapture.captured(),
 	}, nil
 }
 
@@ -473,7 +589,10 @@ func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
 		task.PrivateData.ResultURL = taskcommon.BuildProxyURL(task.TaskID)
 	}
 
-	if !snap.Equal(task.Snapshot()) {
+	// Fetch-by-ID is a read path. Non-terminal progress can be persisted, but
+	// terminal transitions must stay owned by the polling worker because that
+	// path performs the CAS-guarded billing/refund side effects.
+	if shouldPersistRealtimeFetchUpdate(snap.Status, task.Status, !snap.Equal(task.Snapshot())) {
 		_, _ = task.UpdateWithStatus(snap.Status)
 	}
 
@@ -497,6 +616,15 @@ func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
 		Data: out,
 	})
 	return respBody
+}
+
+func shouldPersistRealtimeFetchUpdate(previousStatus model.TaskStatus, currentStatus model.TaskStatus, changed bool) bool {
+	if !changed {
+		return false
+	}
+	terminalStatusChanged := previousStatus != currentStatus &&
+		(currentStatus == model.TaskStatusSuccess || currentStatus == model.TaskStatusFailure)
+	return !terminalStatusChanged
 }
 
 // detectVideoFormat 从 Gemini/Vertex 原始响应中探测视频格式

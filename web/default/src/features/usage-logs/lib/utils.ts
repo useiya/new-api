@@ -31,6 +31,7 @@ import {
   LOG_TYPES,
   DISPLAYABLE_LOG_TYPES,
   TIMING_LOG_TYPES,
+  LOG_TYPE_ENUM,
 } from '../constants'
 import type {
   GetLogsParams,
@@ -176,22 +177,51 @@ export function buildApiParams(config: {
   searchParams: Record<string, unknown>
   columnFilters?: Array<{ id: string; value: unknown }>
   isAdmin: boolean
+  logCategory?: 'common' | 'other'
 }): GetLogsParams {
-  const { page, pageSize, searchParams, columnFilters = [], isAdmin } = config
+  const {
+    page,
+    pageSize,
+    searchParams,
+    columnFilters = [],
+    isAdmin,
+    logCategory,
+  } = config
 
   // Helper to process type parameter (single value from array)
-  const processType = (value: unknown) => {
+  const processType = (value: unknown): number | undefined => {
+    const parseType = (raw: unknown): number | undefined => {
+      const type = Number(raw)
+      return Number.isFinite(type) ? type : undefined
+    }
+
     if (Array.isArray(value) && value.length === 1) {
-      return Number(value[0])
+      return parseType(value[0])
+    }
+    if (typeof value === 'string' && value !== '') {
+      return parseType(value)
     }
     return undefined
   }
+
+  const selectedType = processType(searchParams.type)
 
   // Build base params from search params
   const params: GetLogsParams = {
     p: page,
     page_size: pageSize,
-    ...(searchParams.type ? { type: processType(searchParams.type) } : {}),
+    ...(logCategory === 'common'
+      ? { request_mode: 'request' as const }
+      : logCategory === 'other'
+        ? selectedType != null &&
+          selectedType !== 0 &&
+          selectedType !== LOG_TYPE_ENUM.CONSUME &&
+          selectedType !== LOG_TYPE_ENUM.ERROR
+          ? { type: selectedType }
+          : { request_mode: 'non_request' as const }
+        : searchParams.type
+          ? { type: selectedType }
+          : {}),
     ...(searchParams.model ? { model_name: String(searchParams.model) } : {}),
     ...(searchParams.token ? { token_name: String(searchParams.token) } : {}),
     ...(searchParams.group ? { group: String(searchParams.group) } : {}),
@@ -204,6 +234,9 @@ export function buildApiParams(config: {
     ...(searchParams.requestId
       ? { request_id: String(searchParams.requestId) }
       : {}),
+    ...(searchParams.upstreamRequestId
+      ? { upstream_request_id: String(searchParams.upstreamRequestId) }
+      : {}),
     ...buildTimeRangeParams(searchParams, false),
   }
 
@@ -214,7 +247,9 @@ export function buildApiParams(config: {
 
       switch (id) {
         case 'type':
-          params.type = processType(value)
+          if (logCategory !== 'common' && logCategory !== 'other') {
+            params.type = processType(value)
+          }
           break
         case 'model_name':
           params.model_name = String(value)
@@ -251,13 +286,14 @@ export async function fetchLogsByCategory(
   const { logCategory, isAdmin, page, pageSize, searchParams, columnFilters } =
     config
 
-  if (logCategory === 'common') {
+  if (logCategory === 'common' || logCategory === 'other') {
     const params = buildApiParams({
       page,
       pageSize,
       searchParams,
       columnFilters,
       isAdmin,
+      logCategory,
     })
     return isAdmin ? await getAllLogs(params) : await getUserLogs(params)
   }

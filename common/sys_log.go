@@ -16,15 +16,19 @@ var LogWriterMu sync.RWMutex
 
 func SysLog(s string) {
 	t := time.Now()
+	// 脱敏敏感信息
+	sanitized := SanitizeForLog(s)
 	LogWriterMu.RLock()
-	_, _ = fmt.Fprintf(gin.DefaultWriter, "[SYS] %v | %s \n", t.Format("2006/01/02 - 15:04:05"), s)
+	_, _ = fmt.Fprintf(gin.DefaultWriter, "[SYS] %v | %s \n", t.Format("2006/01/02 - 15:04:05"), sanitized)
 	LogWriterMu.RUnlock()
 }
 
 func SysError(s string) {
 	t := time.Now()
+	// 脱敏敏感信息
+	sanitized := SanitizeForLog(s)
 	LogWriterMu.RLock()
-	_, _ = fmt.Fprintf(gin.DefaultErrorWriter, "[SYS] %v | %s \n", t.Format("2006/01/02 - 15:04:05"), s)
+	_, _ = fmt.Fprintf(gin.DefaultErrorWriter, "[SYS] %v | %s \n", t.Format("2006/01/02 - 15:04:05"), sanitized)
 	LogWriterMu.RUnlock()
 }
 

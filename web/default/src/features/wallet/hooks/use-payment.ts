@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback } from 'react'
 import i18next from 'i18next'
 import { toast } from 'sonner'
 import {
@@ -41,20 +41,10 @@ export function usePayment() {
   const [amount, setAmount] = useState<number>(0)
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
-  const calculationIdRef = useRef(0)
 
   // Calculate payment amount
   const calculatePaymentAmount = useCallback(
     async (topupAmount: number, paymentType: string) => {
-      const calculationId = calculationIdRef.current + 1
-      calculationIdRef.current = calculationId
-
-      const setCurrentAmount = (value: number) => {
-        if (calculationId === calculationIdRef.current) {
-          setAmount(value)
-        }
-      }
-
       try {
         setCalculating(true)
 
@@ -68,20 +58,18 @@ export function usePayment() {
 
         if (isApiSuccess(response) && response.data) {
           const calculatedAmount = parseFloat(response.data)
-          setCurrentAmount(calculatedAmount)
+          setAmount(calculatedAmount)
           return calculatedAmount
         }
 
         // Don't show error for calculation, just set to 0
-        setCurrentAmount(0)
+        setAmount(0)
         return 0
       } catch (_error) {
-        setCurrentAmount(0)
+        setAmount(0)
         return 0
       } finally {
-        if (calculationId === calculationIdRef.current) {
-          setCalculating(false)
-        }
+        setCalculating(false)
       }
     },
     []
@@ -90,16 +78,11 @@ export function usePayment() {
   // Process payment
   const processPayment = useCallback(
     async (topupAmount: number, paymentType: string) => {
-      if (!Number.isFinite(topupAmount) || topupAmount <= 0) {
-        toast.error(i18next.t('Amount must be greater than 0'))
-        return false
-      }
-
       try {
         setProcessing(true)
 
         const isStripe = isStripePayment(paymentType)
-        const amount = isStripe ? Math.floor(topupAmount) : topupAmount
+        const amount = Math.floor(topupAmount)
 
         const response = isStripe
           ? await requestStripePayment({

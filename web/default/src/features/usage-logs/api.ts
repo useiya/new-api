@@ -28,6 +28,11 @@ import type {
   UserInfo,
 } from './types'
 
+export interface UsageLogSelectOption {
+  value: string
+  label: string
+}
+
 // ============================================================================
 // Generic API Helpers
 // ============================================================================
@@ -83,6 +88,69 @@ export const getUserLogStats = (
   params: Omit<GetLogStatsParams, 'username' | 'channel'> = {}
 ) => fetchLogStats('/api/log', params, false)
 
+export async function getUsageLogChannelOptions(): Promise<
+  UsageLogSelectOption[]
+> {
+  const res = await api.get('/api/channel', {
+    params: { p: 1, page_size: 1000, status: 'all' },
+  })
+  const items = (res.data?.data?.items || []) as Array<{
+    id: number
+    name?: string
+  }>
+
+  return items.map((channel) => ({
+    value: String(channel.id),
+    label: channel.name
+      ? `${channel.name} #${channel.id}`
+      : `#${channel.id}`,
+  }))
+}
+
+export async function getUsageLogGroupOptions(
+  isAdmin: boolean
+): Promise<UsageLogSelectOption[]> {
+  const res = isAdmin
+    ? await api.get('/api/group/')
+    : await api.get('/api/user/self/groups')
+
+  const rawData = res.data?.data
+  const groups = Array.isArray(rawData)
+    ? rawData
+    : rawData && typeof rawData === 'object'
+      ? Object.keys(rawData)
+      : []
+
+  return groups.map((group) => ({
+    value: String(group),
+    label: String(group),
+  }))
+}
+
+export async function getUsageLogModelOptions(
+  isAdmin: boolean
+): Promise<UsageLogSelectOption[]> {
+  const res = isAdmin
+    ? await api.get('/api/models/', {
+        params: { p: 1, page_size: 1000, status: 'enabled' },
+      })
+    : await api.get('/api/user/models')
+
+  const rawData = res.data?.data
+  const models = Array.isArray(rawData)
+    ? rawData
+    : Array.isArray(rawData?.items)
+      ? rawData.items.map((item: { model_name?: string }) => item.model_name)
+      : []
+
+  return models
+    .filter((model: unknown): model is string => typeof model === 'string' && !!model)
+    .map((model: string) => ({
+      value: model,
+      label: model,
+    }))
+}
+
 export async function getUserInfo(
   userId: number
 ): Promise<{ success: boolean; message?: string; data?: UserInfo }> {
@@ -91,7 +159,7 @@ export async function getUserInfo(
 }
 
 // ============================================================================
-// Midjourney (Drawing) Logs API
+// MjProxy (Drawing) Logs API
 // ============================================================================
 
 export const getAllMidjourneyLogs = (params: GetMidjourneyLogsParams) =>

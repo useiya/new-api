@@ -1,0 +1,89 @@
+run:
+  timeout: 10m
+  tests: true
+  build-tags:
+    - integration
+
+linters:
+  enable:
+    # 默认启用
+    - errcheck      # 检查未处理的错误
+    - gosimple      # 简化代码
+    - govet         # Go vet 检查
+    - ineffassign   # 检查无效赋值
+    - staticcheck   # 静态分析
+    - unused        # 未使用的代码
+
+    # 额外启用
+    - gofmt         # 格式化检查
+    - goimports     # 导入排序
+    - misspell      # 拼写错误
+    - revive        # 代码质量
+    - gosec         # 安全检查
+    - bodyclose     # HTTP body 关闭检查
+    - unconvert     # 不必要的类型转换
+    - goconst       # 重复的常量
+    - gocritic      # 代码审查
+    - gocyclo       # 圈复杂度
+    - dupl          # 重复代码检测
+    - unparam       # 未使用的参数
+    - prealloc      # 切片预分配
+    - exportloopref # 循环变量引用
+
+linters-settings:
+  errcheck:
+    check-blank: true
+    check-type-assertions: true
+
+  gosec:
+    excludes:
+      - G104  # 未检查错误（由 errcheck 处理）
+      - G304  # 文件路径（项目需要）
+
+  govet:
+    check-shadowing: true
+
+  gocyclo:
+    min-complexity: 15
+
+  dupl:
+    threshold: 100
+
+  goconst:
+    min-len: 3
+    min-occurrences: 3
+
+  misspell:
+    locale: US
+
+  revive:
+    rules:
+      - name: exported
+        disabled: true  # 不强制要求所有导出的内容都有注释
+
+issues:
+  exclude-rules:
+    # 排除测试文件的某些规则
+    - path: _test\.go
+      linters:
+        - gocyclo
+        - dupl
+        - gosec
+
+    # 排除生成的代码
+    - path: ".*\\.pb\\.go$"
+      linters:
+        - all
+
+    # 排除 main 函数的复杂度检查
+    - path: main\.go
+      linters:
+        - gocyclo
+
+  max-issues-per-linter: 50
+  max-same-issues: 3
+
+output:
+  format: colored-line-number
+  print-issued-lines: true
+  print-linter-name: true
