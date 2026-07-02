@@ -72,8 +72,6 @@ func main() {
 		if err != nil {
 			common.FatalLog("failed to close database: " + err.Error())
 		}
-		// 关闭 GeoIP 数据库
-		middleware.CloseGeoIP()
 	}()
 
 	if common.RedisEnabled {
@@ -185,16 +183,6 @@ func main() {
 	if err := configureTrustedProxies(server); err != nil {
 		common.FatalLog("failed to configure trusted proxies: " + err.Error())
 		return
-	}
-
-	// 初始化 GeoIP 数据库
-	if constant.GeoFilterEnabled {
-		err = middleware.InitGeoIP(constant.GeoIPDatabasePath)
-		if err != nil {
-			common.SysLog(fmt.Sprintf("Warning: Failed to initialize GeoIP database: %v", err))
-			common.SysLog("GeoIP filtering will be disabled")
-			constant.GeoFilterEnabled = false
-		}
 	}
 
 	server.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
