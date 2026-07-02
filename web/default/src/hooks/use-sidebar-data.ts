@@ -27,13 +27,9 @@ import {
   ListTodo,
   MessageSquare,
   Radio,
-<<<<<<< HEAD
   RadioTower,
   ReceiptText,
   Server,
-=======
-  ServerCog,
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
   Settings,
   Ticket,
   User,
@@ -41,7 +37,6 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { ROLE } from '@/lib/roles'
 import { type SidebarData } from '@/components/layout/types'
 
 /**
@@ -160,15 +155,9 @@ export function useSidebarData(): SidebarData {
             icon: Ticket,
           },
           {
-            title: t('Subscriptions'),
+            title: t('Subscription Management'),
             url: '/subscriptions',
             icon: CreditCard,
-          },
-          {
-            title: t('System Info'),
-            url: '/system-info',
-            icon: ServerCog,
-            requiredRole: ROLE.SUPER_ADMIN,
           },
           {
             title: t('System Settings'),

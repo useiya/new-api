@@ -26,8 +26,8 @@ import {
   ChevronsRight,
   Clock,
 } from 'lucide-react'
-import { useTranslation } from 'react-i18next'
 import type { DateRange } from 'react-day-picker'
+import { useTranslation } from 'react-i18next'
 import dayjs from '@/lib/dayjs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -109,9 +109,7 @@ export function CompactDateTimeRangePicker({
     toDateRange(start, end)
   )
   const [draftStartTime, setDraftStartTime] = useState(toTimeValue(start))
-  const [draftEndTime, setDraftEndTime] = useState(
-    toTimeValue(end, '23:59:59')
-  )
+  const [draftEndTime, setDraftEndTime] = useState(toTimeValue(end, '23:59:59'))
   const [visibleMonth, setVisibleMonth] = useState(() =>
     dayjs(start ?? new Date()).startOf('month')
   )
@@ -227,55 +225,55 @@ export function CompactDateTimeRangePicker({
       : month.format('MMMM YYYY')
 
     return (
-      <div className='flex min-w-0 flex-col gap-5'>
-        <div className='grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-3'>
+      <div className='flex min-w-0 flex-col gap-3'>
+        <div className='grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-2'>
           <button
             type='button'
-            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            className='text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded-md'
             onClick={() => setPanelMonth(month.subtract(1, 'year'))}
             aria-label={t('Previous year')}
           >
-            <ChevronsLeft className='size-5' />
+            <ChevronsLeft className='size-4' />
           </button>
           <button
             type='button'
-            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            className='text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded-md'
             onClick={() => setPanelMonth(month.subtract(1, 'month'))}
             aria-label={t('Previous month')}
           >
-            <ChevronLeft className='size-5' />
+            <ChevronLeft className='size-4' />
           </button>
-          <div className='text-center text-lg font-semibold tabular-nums'>
+          <div className='text-center text-base font-semibold tabular-nums'>
             {title}
           </div>
           <button
             type='button'
-            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            className='text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded-md'
             onClick={() => setPanelMonth(month.add(1, 'month'))}
             aria-label={t('Next month')}
           >
-            <ChevronRight className='size-5' />
+            <ChevronRight className='size-4' />
           </button>
           <button
             type='button'
-            className='text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-lg'
+            className='text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded-md'
             onClick={() => setPanelMonth(month.add(1, 'year'))}
             aria-label={t('Next year')}
           >
-            <ChevronsRight className='size-5' />
+            <ChevronsRight className='size-4' />
           </button>
         </div>
 
-        <div className='grid grid-cols-7 border-b pb-3 text-center text-base font-semibold text-muted-foreground'>
+        <div className='text-muted-foreground grid grid-cols-7 border-b pb-2 text-center text-sm font-semibold'>
           {weekdayLabels.map((weekday, index) => (
             <div key={`${weekday}-${index}`}>{weekday}</div>
           ))}
         </div>
 
-        <div className='grid grid-cols-7 gap-y-2 text-center text-base tabular-nums'>
+        <div className='grid grid-cols-7 gap-y-1 text-center text-sm tabular-nums'>
           {monthCells(month).map((date, index) => {
             if (!date) {
-              return <div key={`blank-${index}`} className='h-10' />
+              return <div key={`blank-${index}`} className='h-8' />
             }
 
             const selectedStart = isSameDay(date, draftRange?.from)
@@ -287,7 +285,7 @@ export function CompactDateTimeRangePicker({
                 key={date.toISOString()}
                 type='button'
                 className={cn(
-                  'mx-auto flex size-10 items-center justify-center rounded-lg hover:bg-muted',
+                  'hover:bg-muted mx-auto flex size-8 items-center justify-center rounded-md',
                   inRange && 'w-full rounded-none bg-blue-50',
                   (selectedStart || selectedEnd) &&
                     'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground'
@@ -323,18 +321,18 @@ export function CompactDateTimeRangePicker({
       </PopoverTrigger>
       <PopoverContent
         align='start'
-        className='w-[min(760px,calc(100vw-2rem))] overflow-hidden p-0'
+        className='w-[min(640px,calc(100vw-2rem))] overflow-hidden p-0'
       >
         <div className='flex flex-col'>
-          <div className='grid grid-cols-1 gap-8 p-5 md:grid-cols-2'>
+          <div className='grid grid-cols-1 gap-5 p-4 md:grid-cols-2'>
             {renderMonthPanel(visibleMonth, 0)}
             {renderMonthPanel(visibleMonth.add(1, 'month'), 1)}
           </div>
 
           <div className='border-border grid gap-0 border-t md:grid-cols-2'>
-            <div className='flex min-w-0 items-center gap-3 px-5 py-3'>
+            <div className='flex min-w-0 items-center gap-2 px-4 py-2.5'>
               <CalendarIcon className='text-foreground size-4 shrink-0' />
-              <span className='text-base font-semibold tabular-nums'>
+              <span className='text-sm font-semibold tabular-nums'>
                 {startDateText}
               </span>
               <Clock className='text-muted-foreground ml-auto size-4 shrink-0' />
@@ -343,12 +341,12 @@ export function CompactDateTimeRangePicker({
                 step='1'
                 value={draftStartTime}
                 onChange={(event) => handleStartTimeChange(event.target.value)}
-                className='h-8 w-[110px] border-0 bg-transparent p-0 text-base shadow-none focus-visible:ring-0'
+                className='h-7 w-[92px] border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0'
               />
             </div>
-            <div className='border-border flex min-w-0 items-center gap-3 border-t px-5 py-3 md:border-t-0 md:border-l'>
+            <div className='border-border flex min-w-0 items-center gap-2 border-t px-4 py-2.5 md:border-t-0 md:border-l'>
               <CalendarIcon className='text-foreground size-4 shrink-0' />
-              <span className='text-base font-semibold tabular-nums'>
+              <span className='text-sm font-semibold tabular-nums'>
                 {endDateText}
               </span>
               <Clock className='text-muted-foreground ml-auto size-4 shrink-0' />
@@ -357,17 +355,17 @@ export function CompactDateTimeRangePicker({
                 step='1'
                 value={draftEndTime}
                 onChange={(event) => handleEndTimeChange(event.target.value)}
-                className='h-8 w-[110px] border-0 bg-transparent p-0 text-base shadow-none focus-visible:ring-0'
+                className='h-7 w-[92px] border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0'
               />
             </div>
           </div>
 
-          <div className='border-border grid grid-cols-2 gap-2 border-t p-3 sm:grid-cols-5'>
+          <div className='border-border grid grid-cols-2 gap-2 border-t p-2.5 sm:grid-cols-5'>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='h-9 rounded-xl px-3 text-sm font-semibold'
+              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
               onClick={() => applyPreset('today')}
             >
               {t('Today')}
@@ -376,7 +374,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-9 rounded-xl px-3 text-sm font-semibold'
+              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
               onClick={() => applyPreset('7d')}
             >
               {t('Last 7 days')}
@@ -385,7 +383,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-9 rounded-xl px-3 text-sm font-semibold'
+              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
               onClick={() => applyPreset('week')}
             >
               {t('Current week')}
@@ -394,7 +392,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-9 rounded-xl px-3 text-sm font-semibold'
+              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
               onClick={() => applyPreset('30d')}
             >
               {t('Last 30 days')}
@@ -403,7 +401,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-9 rounded-xl px-3 text-sm font-semibold'
+              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
               onClick={() => applyPreset('month')}
             >
               {t('Current month')}

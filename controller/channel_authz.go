@@ -88,6 +88,9 @@ var channelReadOnlyFields = map[string]struct{}{
 	"balance":              {},
 	"balance_updated_time": {},
 	"used_quota":           {},
+	"reliability_score":    {},
+	"no_usage_count":       {},
+	"last_no_usage_time":   {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -109,6 +112,15 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	if _, ok := requestData["used_quota"]; ok {
 		channel.UsedQuota = 0
 	}
+	if _, ok := requestData["reliability_score"]; ok {
+		channel.ReliabilityScore = 0
+	}
+	if _, ok := requestData["no_usage_count"]; ok {
+		channel.NoUsageCount = 0
+	}
+	if _, ok := requestData["last_no_usage_time"]; ok {
+		channel.LastNoUsageTime = 0
+	}
 }
 
 // channelNonSensitiveFields lists routing / server-managed channel
@@ -118,19 +130,22 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 // to the fail-closed branch and is treated as sensitive. The
 // TestChannelFieldsAreClassified guard test enforces this.
 var channelNonSensitiveFields = map[string]struct{}{
-	"id":                  {},
-	"test_model":          {},
-	"name":                {},
-	"weight":              {},
-	"models":              {},
-	"group":               {},
-	"model_mapping":       {},
-	"status_code_mapping": {},
-	"priority":            {},
-	"auto_ban":            {},
-	"other_info":          {},
-	"tag":                 {},
-	"remark":              {},
-	"channel_info":        {},
-	"multi_key_mode":      {},
+	"id":                      {},
+	"test_model":              {},
+	"name":                    {},
+	"weight":                  {},
+	"models":                  {},
+	"group":                   {},
+	"model_mapping":           {},
+	"status_code_mapping":     {},
+	"priority":                {},
+	"auto_ban":                {},
+	"other_info":              {},
+	"tag":                     {},
+	"remark":                  {},
+	"channel_info":            {},
+	"multi_key_mode":          {},
+	"retry_times":             {},
+	"retry_delay_ms":          {},
+	"max_concurrent_requests": {},
 }

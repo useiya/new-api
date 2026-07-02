@@ -59,6 +59,7 @@ export const channelSchema = z.object({
   auto_ban: z.number().nullish(),
   retry_times: z.number().nullish(),
   retry_delay_ms: z.number().nullish(),
+  max_concurrent_requests: z.number().nullish(),
   reliability_score: z.number().default(1),
   no_usage_count: z.number().default(0),
   last_no_usage_time: z.number().default(0),
@@ -355,6 +356,7 @@ export interface ChannelFormData {
   auto_ban?: number
   retry_times?: number
   retry_delay_ms?: number
+  max_concurrent_requests?: number | null
   status: number
   status_code_mapping?: string
   tag?: string

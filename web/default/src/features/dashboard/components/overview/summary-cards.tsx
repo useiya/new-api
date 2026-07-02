@@ -144,18 +144,22 @@ function computeSummaryTimeRange(preset: OverviewTimeRangePreset): {
     return computeTimeRange(1, undefined, undefined, true)
   }
 
-  const daysByPreset: Record<Exclude<OverviewTimeRangePreset, 'today'>, number> =
-    {
-      '24h': 1,
-      '7d': 7,
-      '14d': 14,
-      '30d': 30,
-    }
+  const daysByPreset: Record<
+    Exclude<OverviewTimeRangePreset, 'today'>,
+    number
+  > = {
+    '24h': 1,
+    '7d': 7,
+    '14d': 14,
+    '30d': 30,
+  }
 
   return computeTimeRange(daysByPreset[preset])
 }
 
-export function SummaryCards(props: { timeRangePreset?: OverviewTimeRangePreset }) {
+export function SummaryCards(props: {
+  timeRangePreset?: OverviewTimeRangePreset
+}) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
   const { status, loading } = useStatus()

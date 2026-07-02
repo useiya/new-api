@@ -22,6 +22,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
+	service.RegisterSystemTaskHandler(geoIPUpdateHandler{})
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and
@@ -150,6 +151,30 @@ func (asyncTaskPollHandler) NewPayload() any { return nil }
 func (asyncTaskPollHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
 	summary := service.RunTaskPollingOnce(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
 	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+type geoIPUpdateHandler struct{}
+
+func (geoIPUpdateHandler) Type() string { return model.SystemTaskTypeGeoIPUpdate }
+
+func (geoIPUpdateHandler) Enabled() bool {
+	return constant.GeoIPAutoUpdateEnabled
+}
+
+func (geoIPUpdateHandler) Interval() time.Duration {
+	hours := constant.GeoIPUpdateIntervalHours
+	if hours <= 0 {
+		hours = 168
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+func (geoIPUpdateHandler) NewPayload() any {
+	return geoIPUpdatePayload{}
+}
+
+func (geoIPUpdateHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	runGeoIPUpdateTask(ctx, task, runnerID)
 }
 
 func finishSystemTaskHandler(task *model.SystemTask, runnerID string, status model.SystemTaskStatus, result any, runErr error) {

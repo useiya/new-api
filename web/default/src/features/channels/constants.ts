@@ -364,6 +364,8 @@ export const FIELD_DESCRIPTIONS = {
   RETRY_TIMES:
     'Maximum attempts on this channel before switching to another channel',
   RETRY_DELAY_MS: 'Delay between attempts on this same channel in milliseconds',
+  MAX_CONCURRENT_REQUESTS:
+    'Maximum simultaneous requests this channel can handle. 0 means unlimited.',
   TEST_MODEL: 'Model to use when testing channel connectivity',
   AUTO_BAN: 'Automatically disable channel on repeated failures',
   STATUS_CODE_MAPPING: 'Map response status codes (JSON format)',

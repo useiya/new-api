@@ -65,9 +65,9 @@ func GetDashboardStatsSSE(c *gin.Context) {
 	c.Header("Access-Control-Allow-Origin", "*")
 
 	// 刷新间隔（秒）
-	interval := 5
+	interval := 60
 	if intervalStr := c.Query("interval"); intervalStr != "" {
-		if i, err := strconv.Atoi(intervalStr); err == nil && i >= 1 && i <= 60 {
+		if i, err := strconv.Atoi(intervalStr); err == nil && i >= 1 && i <= 300 {
 			interval = i
 		}
 	}

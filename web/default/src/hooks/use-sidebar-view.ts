@@ -50,24 +50,6 @@ export function useSidebarView(): ResolvedSidebarView {
   const configFilteredRoot = useSidebarConfig(rootSidebarData.navGroups)
 
   const rootNavGroups = useMemo<NavGroup[]>(() => {
-<<<<<<< HEAD
-    const roleCanAccessAdmin = userRole !== undefined && userRole >= ROLE.ADMIN
-    const isAdmin = roleCanAccessAdmin
-
-    // 调试日志
-    console.log('[useSidebarView] Debug:', {
-      userRole,
-      'ROLE.ADMIN': ROLE.ADMIN,
-      'userRole >= ROLE.ADMIN': roleCanAccessAdmin,
-      isAdmin,
-      'typeof userRole': typeof userRole,
-      'userRole === undefined': userRole === undefined,
-    })
-
-    return configFilteredRoot.filter((group) =>
-      group.id === 'admin' ? isAdmin : true
-    )
-=======
     const role = userRole ?? ROLE.GUEST
     const isAdmin = role >= ROLE.ADMIN
     return configFilteredRoot
@@ -78,7 +60,6 @@ export function useSidebarView(): ResolvedSidebarView {
         )
         return items.length === group.items.length ? group : { ...group, items }
       })
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
   }, [configFilteredRoot, userRole])
 
   const view = resolveSidebarView(pathname)

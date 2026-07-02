@@ -94,6 +94,26 @@ export type LogCleanupTask = SystemTask<
   LogCleanupTaskResult
 >
 
+export type GeoIPUpdateTaskPayload = {
+  manual?: boolean
+}
+
+export type GeoIPUpdateTaskState = {
+  progress: number
+  stage: string
+}
+
+export type GeoIPUpdateTaskResult = {
+  imported_count: number
+  updated_at: number
+}
+
+export type GeoIPUpdateTask = SystemTask<
+  GeoIPUpdateTaskPayload,
+  GeoIPUpdateTaskState,
+  GeoIPUpdateTaskResult
+>
+
 export type SystemTaskResponse<TTask = SystemTask | null> = {
   success: boolean
   message: string
@@ -104,6 +124,89 @@ export type SystemTaskListResponse = {
   success: boolean
   message: string
   data?: SystemTask[]
+}
+
+export type DeleteLogsResponse = {
+  success: boolean
+  message: string
+  data?: number
+}
+
+export type BillingSafetyStatus = {
+  batch_update_enabled: boolean
+  batch_update_env_enabled: boolean
+  batch_update_pending_records: number
+  batch_update_interval_seconds: number
+  production_like: boolean
+  recommended_batch_update: boolean
+  issue_types: string[]
+}
+
+export type BillingSafetyStatusResponse = {
+  success: boolean
+  message: string
+  data: BillingSafetyStatus
+}
+
+export type BillingBatchUpdateDisableResponse = {
+  success: boolean
+  message: string
+  data: {
+    status: BillingSafetyStatus
+    pending_before: number
+    pending_after: number
+    restart_note: string
+  }
+}
+
+export type BillingBatchUpdateEnableResponse = {
+  success: boolean
+  message: string
+  data: {
+    status: BillingSafetyStatus
+    pending_before: number
+    restart_note: string
+  }
+}
+
+export type BillingReconciliationIssue = {
+  type: string
+  severity: string
+  task_id?: string
+  task_db_id?: number
+  user_id?: number
+  channel_id?: number
+  token_id?: number
+  quota?: number
+  status?: string
+  log_id?: number
+  created_at?: number
+  billing_source?: string
+  subscription_id?: number
+  reason: string
+  repairable: boolean
+}
+
+export type BillingReconciliationScanResponse = {
+  success: boolean
+  message: string
+  data: {
+    issues: BillingReconciliationIssue[]
+    count: number
+    since: number
+    limit: number
+  }
+}
+
+export type BillingReconciliationRepairResponse = {
+  success: boolean
+  message: string
+  data: {
+    issue: BillingReconciliationIssue
+    repaired: boolean
+    dry_run: boolean
+    error?: string
+  }
 }
 
 export type SiteSettings = {
@@ -330,7 +433,6 @@ export type BillingSettings = {
 }
 
 export type OperationsSettings = {
-<<<<<<< HEAD
   RetryTimes: number
   MaxChannelAttempts: number
   UserMaxConcurrentRequests: number
@@ -351,6 +453,8 @@ export type OperationsSettings = {
   RelayRealtimeRateLimitDuration: number
   RelayTaskRateLimitNum: number
   RelayTaskRateLimitDuration: number
+  RelayGlobalConcurrentRequests: number
+  RelayDownstreamEnabled: boolean
   RelayRequestBodyLimitEnabled: boolean
   RelayModelsBodyLimitMB: number
   RelayTextBodyLimitMB: number
@@ -371,12 +475,26 @@ export type OperationsSettings = {
   AttackModeCompressedMaxRatio: number
   AttackModeResponseBodyLimitMB: number
   AttackModeDisableModels: boolean
-=======
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+  GeoFilterEnabled: boolean
+  GeoFilterMode: 'blacklist' | 'whitelist'
+  GeoBlockedCountries: string
+  GeoAllowedCountries: string
+  GeoIPSourceURL: string
+  GeoIPAutoUpdateEnabled: boolean
+  GeoIPUpdateIntervalHours: number
+  GeoIPCacheTTLSeconds: number
   DefaultCollapseSidebar: boolean
   DemoSiteEnabled: boolean
   SelfUseModeEnabled: boolean
+  ChannelDisableThreshold: string
   QuotaRemindThreshold: string
+  AutomaticDisableChannelEnabled: boolean
+  AutomaticEnableChannelEnabled: boolean
+  AutomaticDisableKeywords: string
+  AutomaticDisableStatusCodes: string
+  AutomaticRetryStatusCodes: string
+  'monitor_setting.auto_test_channel_enabled': boolean
+  'monitor_setting.auto_test_channel_minutes': number
   SMTPServer: string
   SMTPPort: string
   SMTPAccount: string
@@ -405,6 +523,7 @@ export type OperationsSettings = {
 }
 
 export type SecuritySettings = {
+  UserMaxConcurrentRequests: number
   ModelRequestRateLimitEnabled: boolean
   ModelRequestRateLimitCount: number
   ModelRequestRateLimitSuccessCount: number

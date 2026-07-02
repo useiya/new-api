@@ -33,61 +33,6 @@ export interface QuotaDataItem {
   quota?: number
 }
 
-<<<<<<< HEAD
-export interface DashboardStats {
-  total_users: number
-  today_new_users: number
-  active_users: number
-  enabled_users: number
-  disabled_users: number
-  total_tokens: number
-  active_tokens: number
-  expired_tokens: number
-  exhausted_tokens: number
-  total_requests: number
-  today_requests: number
-  hourly_requests: number
-  success_requests: number
-  failed_requests: number
-  total_quota: number
-  used_quota: number
-  remaining_quota: number
-  today_quota: number
-  total_cost: number
-  today_cost: number
-  total_channels: number
-  enabled_channels: number
-  disabled_channels: number
-  current_concurrent: number
-  today_peak_concurrent: number
-  top_models: DashboardModelUsageStats[]
-  top_users: DashboardUserUsageStats[]
-  system_status: DashboardSystemStatus
-  updated_at: string
-  cache_hit: boolean
-}
-
-export interface DashboardModelUsageStats {
-  model_name: string
-  request_count: number
-  quota_used: number
-  cost: number
-}
-
-export interface DashboardUserUsageStats {
-  user_id: number
-  username: string
-  request_count: number
-  quota_used: number
-  cost: number
-}
-
-export interface DashboardSystemStatus {
-  cpu_usage: number
-  memory_usage: number
-  redis_status: string
-  db_status: string
-=======
 export interface FlowQuotaDataItem {
   user_id?: number
   username?: string
@@ -137,12 +82,7 @@ export interface FlowBuildOptions {
   visibleStages?: FlowNodeKind[]
   topNodeLimit?: number
   overflowMode?: FlowOverflowMode
-  // When true, sensitive node labels (users, tokens, nodes, groups, channels)
-  // are partially masked in the rendered graph while keeping node identity so
-  // the Sankey shape stays intact.
   maskSensitive?: boolean
-  // Resolves the label for a token whose record no longer exists (deleted).
-  // Lets the caller inject a localized string such as "Deleted (123)".
   deletedTokenLabel?: (tokenId: number) => string
   otherNodeLabel?: (kind: FlowNodeKind) => string
 }
@@ -217,7 +157,61 @@ export interface ProcessedFlowData {
   summary: FlowSummary
   flow: DashboardFlowGraph
   filterOptions: FlowFilterOptions
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+}
+
+export interface DashboardStats {
+  total_users: number
+  today_new_users: number
+  active_users: number
+  enabled_users: number
+  disabled_users: number
+  total_tokens: number
+  active_tokens: number
+  expired_tokens: number
+  exhausted_tokens: number
+  total_requests: number
+  today_requests: number
+  hourly_requests: number
+  success_requests: number
+  failed_requests: number
+  total_quota: number
+  used_quota: number
+  remaining_quota: number
+  today_quota: number
+  total_cost: number
+  today_cost: number
+  total_channels: number
+  enabled_channels: number
+  disabled_channels: number
+  current_concurrent: number
+  today_peak_concurrent: number
+  top_models: DashboardModelUsageStats[]
+  top_users: DashboardUserUsageStats[]
+  system_status: DashboardSystemStatus
+  updated_at: string
+  cache_hit: boolean
+}
+
+export interface DashboardModelUsageStats {
+  model_name: string
+  request_count: number
+  quota_used: number
+  cost: number
+}
+
+export interface DashboardUserUsageStats {
+  user_id: number
+  username: string
+  request_count: number
+  quota_used: number
+  cost: number
+}
+
+export interface DashboardSystemStatus {
+  cpu_usage: number
+  memory_usage: number
+  redis_status: string
+  db_status: string
 }
 
 // ============================================================================
@@ -258,8 +252,6 @@ export interface DashboardChartPreferences {
   defaultTimeGranularity: TimeGranularity
 }
 
-// User analytics selections are held by the dashboard parent so they survive
-// switching between dashboard sub-sections, matching the model/flow filters.
 export interface UserChartsFilters {
   timeGranularity: TimeGranularity
   selectedRange: number

@@ -17,9 +17,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+
 import type {
+  BillingBatchUpdateDisableResponse,
+  BillingBatchUpdateEnableResponse,
+  BillingReconciliationIssue,
+  BillingReconciliationRepairResponse,
+  BillingReconciliationScanResponse,
+  BillingSafetyStatusResponse,
   ConfirmPaymentComplianceResponse,
   FetchUpstreamRatiosRequest,
+  GeoIPUpdateTask,
   LogCleanupTask,
   SystemOptionsResponse,
   SystemTaskListResponse,
@@ -69,6 +77,19 @@ export async function getCurrentLogCleanupTask() {
   return res.data
 }
 
+export async function startGeoIPUpdateTask() {
+  const res =
+    await api.post<SystemTaskResponse<GeoIPUpdateTask>>('/api/geo/update')
+  return res.data
+}
+
+export async function getCurrentGeoIPUpdateTask() {
+  const res = await api.get<SystemTaskResponse<GeoIPUpdateTask | null>>(
+    '/api/geo/update/current'
+  )
+  return res.data
+}
+
 export async function getSystemTask(taskId: string) {
   const res = await api.get<SystemTaskResponse<LogCleanupTask>>(
     `/api/system-task/${taskId}`
@@ -80,6 +101,54 @@ export async function listSystemTasks(limit = 20) {
   const res = await api.get<SystemTaskListResponse>('/api/system-task/list', {
     params: { limit },
   })
+  return res.data
+}
+
+export async function getBillingSafetyStatus() {
+  const res = await api.get<BillingSafetyStatusResponse>(
+    '/api/billing-safety/status'
+  )
+  return res.data
+}
+
+export async function disableBatchUpdate() {
+  const res = await api.post<BillingBatchUpdateDisableResponse>(
+    '/api/billing-safety/batch-update/disable'
+  )
+  return res.data
+}
+
+export async function enableBatchUpdate() {
+  const res = await api.post<BillingBatchUpdateEnableResponse>(
+    '/api/billing-safety/batch-update/enable'
+  )
+  return res.data
+}
+
+export async function scanBillingReconciliationIssues(params: {
+  hours?: number
+  since?: number
+  limit?: number
+  issue?: string
+}) {
+  const res = await api.get<BillingReconciliationScanResponse>(
+    '/api/billing-safety/reconciliation/issues',
+    { params }
+  )
+  return res.data
+}
+
+export async function repairBillingReconciliationIssue(
+  issue: BillingReconciliationIssue,
+  dryRun = false
+) {
+  const res = await api.post<BillingReconciliationRepairResponse>(
+    '/api/billing-safety/reconciliation/repair',
+    {
+      issue,
+      dry_run: dryRun,
+    }
+  )
   return res.data
 }
 

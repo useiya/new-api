@@ -24,6 +24,7 @@ func setupRelaySecurityTest(t *testing.T) {
 	oldCompressedRequestGuardEnabled := common.CompressedRequestGuardEnabled
 	oldCompressedRequestMaxRatio := common.CompressedRequestMaxRatio
 	oldRelayAttackModeEnabled := common.RelayAttackModeEnabled
+	oldRelayDownstreamEnabled := common.RelayDownstreamEnabled
 	oldAttackModeDisableModels := common.AttackModeDisableModels
 	oldAttackModeBodyLimitPercent := common.AttackModeBodyLimitPercent
 	oldRelayActiveConnectionLimitEnabled := common.RelayActiveConnectionLimitEnabled
@@ -39,6 +40,7 @@ func setupRelaySecurityTest(t *testing.T) {
 	common.CompressedRequestGuardEnabled = true
 	common.CompressedRequestMaxRatio = 2
 	common.RelayAttackModeEnabled = false
+	common.RelayDownstreamEnabled = true
 	common.AttackModeDisableModels = false
 	common.AttackModeBodyLimitPercent = 50
 	common.RelayActiveConnectionLimitEnabled = true
@@ -57,6 +59,7 @@ func setupRelaySecurityTest(t *testing.T) {
 		common.CompressedRequestGuardEnabled = oldCompressedRequestGuardEnabled
 		common.CompressedRequestMaxRatio = oldCompressedRequestMaxRatio
 		common.RelayAttackModeEnabled = oldRelayAttackModeEnabled
+		common.RelayDownstreamEnabled = oldRelayDownstreamEnabled
 		common.AttackModeDisableModels = oldAttackModeDisableModels
 		common.AttackModeBodyLimitPercent = oldAttackModeBodyLimitPercent
 		common.RelayActiveConnectionLimitEnabled = oldRelayActiveConnectionLimitEnabled
@@ -180,6 +183,26 @@ func TestAttackModeCanDisableModelListing(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 	if recorder.Code != http.StatusTooManyRequests {
 		t.Fatalf("attack mode models expected 429, got %d", recorder.Code)
+	}
+}
+
+func TestRelayDownstreamGuard(t *testing.T) {
+	setupRelaySecurityTest(t)
+	common.RelayDownstreamEnabled = false
+
+	router := gin.New()
+	router.Use(RelayDownstreamGuard())
+	router.POST("/v1/chat/completions", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("downstream disabled expected 503, got %d", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), "downstream_disabled") {
+		t.Fatalf("expected downstream_disabled response, got %s", recorder.Body.String())
 	}
 }
 

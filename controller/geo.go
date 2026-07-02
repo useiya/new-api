@@ -6,6 +6,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -49,6 +50,14 @@ func TestGeoIP(c *gin.Context) {
 // GetGeoFilterStatus 获取地理位置过滤状态
 func GetGeoFilterStatus(c *gin.Context) {
 	stats := middleware.GetGeoCacheStats()
+	rangeCount, err := model.CountGeoIPCountryRanges()
+	if err == nil {
+		stats["range_count"] = rangeCount
+	}
+	stats["auto_update_enabled"] = constant.GeoIPAutoUpdateEnabled
+	stats["source_configured"] = constant.GeoIPSourceURL != ""
+	stats["update_interval_hours"] = constant.GeoIPUpdateIntervalHours
+	stats["cache_ttl_seconds"] = constant.GeoIPCacheTTLSeconds
 	common.ApiSuccess(c, stats)
 }
 
@@ -58,4 +67,26 @@ func ClearGeoCache(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{
 		"message": "GeoIP cache cleared successfully",
 	})
+}
+
+func StartGeoIPUpdate(c *gin.Context) {
+	task, _, err := startGeoIPUpdateTask(true)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, task.ToResponse())
+}
+
+func GetCurrentGeoIPUpdateTask(c *gin.Context) {
+	task, err := model.GetActiveSystemTask(model.SystemTaskTypeGeoIPUpdate)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if task == nil {
+		common.ApiSuccess(c, nil)
+		return
+	}
+	common.ApiSuccess(c, task.ToResponse())
 }

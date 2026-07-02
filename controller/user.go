@@ -697,12 +697,9 @@ func UpdateUser(c *gin.Context) {
 		updatedUser.Password = "" // rollback to what it should be
 	}
 	updatePassword := updatedUser.Password != ""
-<<<<<<< HEAD
 	if updatedUser.MaxConcurrentRequests != nil && *updatedUser.MaxConcurrentRequests <= 0 {
 		updatedUser.MaxConcurrentRequests = nil
 	}
-	if err := updatedUser.Edit(updatePassword); err != nil {
-=======
 	authzTouched := false
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {
 		if err := updatedUser.EditWithTx(tx, updatePassword); err != nil {
@@ -712,7 +709,6 @@ func UpdateUser(c *gin.Context) {
 		authzTouched = touched
 		return err
 	}); err != nil {
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 		common.ApiError(c, err)
 		return
 	}
@@ -996,12 +992,9 @@ func CreateUser(c *gin.Context) {
 		DisplayName: user.DisplayName,
 		Role:        user.Role, // 保持管理员设置的角色
 	}
-<<<<<<< HEAD
 	if user.MaxConcurrentRequests != nil && *user.MaxConcurrentRequests > 0 {
 		cleanUser.MaxConcurrentRequests = user.MaxConcurrentRequests
 	}
-	if err := cleanUser.Insert(0); err != nil {
-=======
 	authzTouched := false
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {
 		if err := cleanUser.InsertWithTx(tx, 0); err != nil {
@@ -1011,7 +1004,6 @@ func CreateUser(c *gin.Context) {
 		authzTouched = touched
 		return err
 	}); err != nil {
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 		common.ApiError(c, err)
 		return
 	}

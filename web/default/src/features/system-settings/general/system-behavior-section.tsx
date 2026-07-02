@@ -25,8 +25,11 @@ import {
   FormControl,
   FormDescription,
   FormField,
+  FormItem,
   FormLabel,
+  FormMessage,
 } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
   SettingsForm,
@@ -37,14 +40,12 @@ import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useResetForm } from '../hooks/use-reset-form'
 import { useUpdateOption } from '../hooks/use-update-option'
+import { safeNumberFieldProps } from '../utils/numeric-field'
 
 const behaviorSchema = z.object({
-<<<<<<< HEAD
   RetryTimes: z.coerce.number().min(0).max(10),
   MaxChannelAttempts: z.coerce.number().min(1).max(20),
   UserMaxConcurrentRequests: z.coerce.number().min(0).max(1000000),
-=======
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
   DefaultCollapseSidebar: z.boolean(),
   DemoSiteEnabled: z.boolean(),
   SelfUseModeEnabled: z.boolean(),
@@ -89,7 +90,6 @@ export function SystemBehaviorSection({
           />
           <FormField
             control={form.control}
-<<<<<<< HEAD
             name='MaxChannelAttempts'
             render={({ field }) => (
               <FormItem>
@@ -109,7 +109,7 @@ export function SystemBehaviorSection({
                 </FormDescription>
                 <FormMessage />
               </FormItem>
-              )}
+            )}
           />
 
           <FormField
@@ -138,8 +138,6 @@ export function SystemBehaviorSection({
 
           <FormField
             control={form.control}
-=======
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
             name='DefaultCollapseSidebar'
             render={({ field }) => (
               <SettingsSwitchItem>

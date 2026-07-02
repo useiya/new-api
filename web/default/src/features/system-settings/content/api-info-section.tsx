@@ -152,6 +152,7 @@ export function ApiInfoSection({ enabled, data }: ApiInfoSectionProps) {
       await updateOption.mutateAsync({
         key: 'console_setting.api_info_enabled',
         value: checked,
+        silent: true,
       })
       setIsEnabledDraft(checked)
       toast.success(t('Setting saved'))

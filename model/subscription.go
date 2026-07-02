@@ -464,12 +464,7 @@ func downgradeUserGroupForSubscriptionTx(tx *gorm.DB, sub *UserSubscription, now
 	if target == "" || target == currentGroup {
 		return "", nil
 	}
-<<<<<<< HEAD
-	if _, err := SetUserGroupByNameTx(tx, sub.UserId, prevGroup); err != nil {
-=======
-	if err := tx.Model(&User{}).Where("id = ?", sub.UserId).
-		Update("group", target).Error; err != nil {
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+	if _, err := SetUserGroupByNameTx(tx, sub.UserId, target); err != nil {
 		return "", err
 	}
 	return target, nil
@@ -1066,12 +1061,7 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 			if target == "" || target == currentGroup {
 				return nil
 			}
-<<<<<<< HEAD
-			if _, err := SetUserGroupByNameTx(tx, userId, prevGroup); err != nil {
-=======
-			if err := tx.Model(&User{}).Where("id = ?", userId).
-				Update("group", target).Error; err != nil {
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+			if _, err := SetUserGroupByNameTx(tx, userId, target); err != nil {
 				return err
 			}
 			cacheGroup = target

@@ -201,8 +201,8 @@ export function PublicHeader(props: PublicHeaderProps) {
             className={cn(
               'flex h-16 items-center justify-between transition-all duration-300 ease-out',
               isScrolled
-                ? 'bg-background/92 rounded-3xl border border-border/70 px-4 shadow-xl shadow-foreground/5 backdrop-blur-xl md:px-6'
-                : 'rounded-none border-b border-transparent bg-transparent px-2 shadow-none backdrop-blur-0 md:px-3'
+                ? 'bg-background/92 border-border/70 shadow-foreground/5 rounded-3xl border px-4 shadow-xl backdrop-blur-xl md:px-6'
+                : 'backdrop-blur-0 rounded-none border-b border-transparent bg-transparent px-2 shadow-none md:px-3'
             )}
           >
             {/* Logo */}

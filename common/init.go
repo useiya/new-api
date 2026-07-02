@@ -92,8 +92,7 @@ func InitEnv() {
 	DebugEnabled = os.Getenv("DEBUG") == "true"
 	MemoryCacheEnabled = os.Getenv("MEMORY_CACHE_ENABLED") == "true"
 	IsMasterNode = os.Getenv("NODE_TYPE") != "slave"
-<<<<<<< HEAD
-	NodeName = os.Getenv("NODE_NAME")
+	initNodeNameIdentity()
 
 	// 生产/商用默认环境强制禁止跳过 TLS 验证。仅在明确 local/dev/test 时允许。
 	if IsProductionLike() {
@@ -102,9 +101,6 @@ func InitEnv() {
 		}
 	}
 
-=======
-	initNodeNameIdentity()
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 	TLSInsecureSkipVerify = GetEnvOrDefaultBool("TLS_INSECURE_SKIP_VERIFY", false)
 	if TLSInsecureSkipVerify {
 		log.Println("WARNING: TLS certificate verification is disabled")
@@ -126,6 +122,7 @@ func InitEnv() {
 	// Initialize variables with GetEnvOrDefault
 	SyncFrequency = GetEnvOrDefault("SYNC_FREQUENCY", 60)
 	BatchUpdateInterval = GetEnvOrDefault("BATCH_UPDATE_INTERVAL", 5)
+	BatchUpdateEnabled = GetEnvOrDefaultBool("BATCH_UPDATE_ENABLED", false)
 	RelayTimeout = GetEnvOrDefault("RELAY_TIMEOUT", 0)
 	RelayIdleConnTimeout = GetEnvOrDefault("RELAY_IDLE_CONN_TIMEOUT", 90)
 	RelayMaxIdleConns = GetEnvOrDefault("RELAY_MAX_IDLE_CONNS", 500)
@@ -169,6 +166,8 @@ func InitEnv() {
 	RelayRealtimeRateLimitDuration = int64(GetEnvOrDefault("RELAY_REALTIME_RATE_LIMIT_DURATION", 60))
 	RelayTaskRateLimitNum = GetEnvOrDefault("RELAY_TASK_RATE_LIMIT_NUM", 10)
 	RelayTaskRateLimitDuration = int64(GetEnvOrDefault("RELAY_TASK_RATE_LIMIT_DURATION", 60))
+	RelayGlobalConcurrentRequests = GetEnvOrDefault("RELAY_GLOBAL_CONCURRENT_REQUESTS", 0)
+	RelayDownstreamEnabled = GetEnvOrDefaultBool("RELAY_DOWNSTREAM_ENABLE", true)
 
 	RelayRequestBodyLimitEnabled = GetEnvOrDefaultBool("RELAY_REQUEST_BODY_LIMIT_ENABLE", true)
 	RelayModelsBodyLimitMB = GetEnvOrDefault("RELAY_MODELS_BODY_LIMIT_MB", 1)
@@ -234,7 +233,10 @@ func initConstantEnv() {
 	// IP 地理位置过滤配置
 	constant.GeoFilterEnabled = GetEnvOrDefaultBool("GEO_FILTER_ENABLED", false)
 	constant.GeoFilterMode = GetEnvOrDefaultString("GEO_FILTER_MODE", "blacklist")
-	constant.GeoIPDatabasePath = GetEnvOrDefaultString("GEOIP_DATABASE_PATH", "data/GeoLite2-Country.mmdb")
+	constant.GeoIPSourceURL = GetEnvOrDefaultString("GEOIP_SOURCE_URL", "")
+	constant.GeoIPAutoUpdateEnabled = GetEnvOrDefaultBool("GEOIP_AUTO_UPDATE_ENABLED", false)
+	constant.GeoIPUpdateIntervalHours = GetEnvOrDefault("GEOIP_UPDATE_INTERVAL_HOURS", 168)
+	constant.GeoIPCacheTTLSeconds = GetEnvOrDefault("GEOIP_CACHE_TTL_SECONDS", 300)
 
 	// 解析黑名单国家代码（逗号分隔）
 	blockedStr := GetEnvOrDefaultString("GEO_BLOCKED_COUNTRIES", "")

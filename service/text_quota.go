@@ -157,16 +157,7 @@ func composeTieredTextQuota(relayInfo *relaycommon.RelayInfo, summary textQuotaS
 }
 
 func estimateQuotaForMissingTextUsage(relayInfo *relaycommon.RelayInfo) int {
-	if relayInfo == nil {
-		return 0
-	}
-	if snap := relayInfo.TieredBillingSnapshot; snap != nil && snap.EstimatedQuotaAfterGroup > 0 {
-		return snap.EstimatedQuotaAfterGroup
-	}
-	if relayInfo.FinalPreConsumedQuota > 0 {
-		return relayInfo.FinalPreConsumedQuota
-	}
-	return 0
+	return EstimateFallbackQuota(relayInfo)
 }
 
 func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage) textQuotaSummary {

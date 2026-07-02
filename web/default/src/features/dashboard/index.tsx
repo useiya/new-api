@@ -22,11 +22,8 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth-store'
 import { ROLE } from '@/lib/roles'
-<<<<<<< HEAD
 import { getRollingDateRange, getStartOfDay } from '@/lib/time'
 import { cn } from '@/lib/utils'
-=======
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -224,10 +221,8 @@ export function Dashboard() {
   const [modelFilters, setModelFilters] = useState<DashboardFilters>(() =>
     buildDefaultDashboardFilters(getSavedChartPreferences())
   )
-<<<<<<< HEAD
   const [modelQuickRange, setModelQuickRange] =
     useState<ModelQuickRangeValue | null>('24h')
-=======
   const [userChartsFilters, setUserChartsFilters] = useState<UserChartsFilters>(
     () => {
       const granularity = getSavedGranularity()
@@ -239,7 +234,6 @@ export function Dashboard() {
     }
   )
   const [flowSensitiveVisible, setFlowSensitiveVisible] = useState(true)
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 
   const handleFilterChange = useCallback((filters: DashboardFilters) => {
     setModelQuickRange(null)
@@ -286,9 +280,7 @@ export function Dashboard() {
   const visibleSections = useMemo(
     () =>
       DASHBOARD_SECTION_IDS.filter(
-        (section) =>
-          section !== 'overview' &&
-          (section !== 'users' || isAdmin)
+        (section) => section !== 'overview' && (section !== 'users' || isAdmin)
       ),
     [isAdmin]
   )
@@ -391,25 +383,16 @@ export function Dashboard() {
                         className={cn(
                           'text-muted-foreground h-7 px-2.5 text-xs font-medium sm:h-8 sm:px-3 sm:text-sm',
                           modelQuickRange === range.value &&
-                            'bg-background text-primary shadow-sm hover:bg-background hover:text-primary'
+                            'bg-background text-primary hover:bg-background hover:text-primary shadow-sm'
                         )}
                       >
                         {t(range.labelKey)}
                       </Button>
                     ))}
-<<<<<<< HEAD
                   </div>
                 )}
               </div>
-              {modelActions != null && (
-=======
-                  </TabsList>
-                </Tabs>
-              ) : (
-                <div />
-              )}
               {sectionActions != null && (
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
                 <div className='flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2'>
                   {sectionActions}
                 </div>

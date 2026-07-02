@@ -482,6 +482,7 @@ export const STATIC_I18N_KEYS = [
   'Sidebar Personal Settings',
   'Customize sidebar display content',
   'Reset to Default',
+  'No configurable sidebar modules available',
 
   // Available models
   'Available Models',

@@ -16,11 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LayoutDashboard } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
+import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import {
@@ -52,8 +53,9 @@ export function SidebarModulesCard() {
   const [config, setConfig] = useState<SidebarModulesConfig>({})
   const currentUser = useAuthStore((s) => s.auth.user)
   const setUser = useAuthStore((s) => s.auth.setUser)
+  const { status } = useStatus()
 
-  const sectionDefs: SectionDef[] = [
+  const sectionDefs = useMemo<SectionDef[]>(() => [
     {
       key: 'chat',
       title: t('Chat Area'),
@@ -120,7 +122,66 @@ export function SidebarModulesCard() {
         },
       ],
     },
-  ]
+  ], [t])
+
+  const adminConfig = useMemo<SidebarModulesConfig>(() => {
+    const raw = status?.SidebarModulesAdmin
+    if (!raw || typeof raw !== 'string' || raw.trim() === '') return {}
+
+    try {
+      const parsed = JSON.parse(raw) as SidebarModulesConfig
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }, [status?.SidebarModulesAdmin])
+
+  const allowedSectionDefs = useMemo(
+    () =>
+      sectionDefs
+        .map((section) => {
+          const adminSection = adminConfig[section.key]
+          if (adminSection?.enabled === false) return null
+
+          const modules = section.modules.filter(
+            (mod) => adminSection?.[mod.key] !== false
+          )
+          if (modules.length === 0) return null
+
+          return { ...section, modules }
+        })
+        .filter((section): section is SectionDef => Boolean(section)),
+    [adminConfig, sectionDefs]
+  )
+
+  const getDefaultConfig = useCallback(() => {
+    const defaults: SidebarModulesConfig = {}
+    for (const sec of allowedSectionDefs) {
+      defaults[sec.key] = { enabled: true }
+      for (const mod of sec.modules) defaults[sec.key][mod.key] = true
+    }
+    return defaults
+  }, [allowedSectionDefs])
+
+  const filterConfigByAllowedSections = useCallback(
+    (rawConfig: SidebarModulesConfig): SidebarModulesConfig => {
+      const filtered: SidebarModulesConfig = {}
+
+      for (const sec of allowedSectionDefs) {
+        const existingSection = rawConfig[sec.key]
+        filtered[sec.key] = {
+          enabled: existingSection?.enabled !== false,
+        }
+
+        for (const mod of sec.modules) {
+          filtered[sec.key][mod.key] = existingSection?.[mod.key] !== false
+        }
+      }
+
+      return filtered
+    },
+    [allowedSectionDefs]
+  )
 
   const loadConfig = useCallback(async () => {
     try {
@@ -128,20 +189,16 @@ export function SidebarModulesCard() {
       if (res.data.success && res.data.data?.sidebar_modules) {
         const raw = res.data.data.sidebar_modules
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-        setConfig(parsed)
+        const parsedConfig =
+          parsed && typeof parsed === 'object' ? parsed : {}
+        setConfig(filterConfigByAllowedSections(parsedConfig))
       } else {
-        const defaults: SidebarModulesConfig = {}
-        for (const sec of sectionDefs) {
-          defaults[sec.key] = { enabled: true }
-          for (const mod of sec.modules) defaults[sec.key][mod.key] = true
-        }
-        setConfig(defaults)
+        setConfig(getDefaultConfig())
       }
     } catch {
-      /* ignore */
+      setConfig(getDefaultConfig())
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [filterConfigByAllowedSections, getDefaultConfig])
 
   useEffect(() => {
     loadConfig()
@@ -168,7 +225,8 @@ export function SidebarModulesCard() {
   const handleSave = async () => {
     setLoading(true)
     try {
-      const serialized = JSON.stringify(config)
+      const filteredConfig = filterConfigByAllowedSections(config)
+      const serialized = JSON.stringify(filteredConfig)
       const res = await api.put('/api/user/self', {
         sidebar_modules: serialized,
       })
@@ -178,6 +236,7 @@ export function SidebarModulesCard() {
         if (currentUser) {
           setUser({ ...currentUser, sidebar_modules: serialized })
         }
+        setConfig(filteredConfig)
         toast.success(t('Saved successfully'))
       } else {
         toast.error(res.data.message || t('Save failed'))
@@ -190,12 +249,7 @@ export function SidebarModulesCard() {
   }
 
   const handleReset = () => {
-    const defaults: SidebarModulesConfig = {}
-    for (const sec of sectionDefs) {
-      defaults[sec.key] = { enabled: true }
-      for (const mod of sec.modules) defaults[sec.key][mod.key] = true
-    }
-    setConfig(defaults)
+    setConfig(getDefaultConfig())
     toast.success(t('Reset to default configuration'))
   }
 
@@ -217,7 +271,7 @@ export function SidebarModulesCard() {
         </div>
       </CardHeader>
       <CardContent className='space-y-4 p-3 sm:space-y-5 sm:p-5'>
-        {sectionDefs.map((section) => {
+        {allowedSectionDefs.map((section) => {
           const sectionEnabled = config[section.key]?.enabled !== false
           return (
             <div
@@ -265,6 +319,12 @@ export function SidebarModulesCard() {
             </div>
           )
         })}
+
+        {allowedSectionDefs.length === 0 && (
+          <p className='text-muted-foreground text-sm'>
+            {t('No configurable sidebar modules available')}
+          </p>
+        )}
 
         <div className='flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end'>
           <Button variant='outline' onClick={handleReset}>

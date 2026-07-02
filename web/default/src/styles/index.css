@@ -187,6 +187,22 @@ For commercial licensing, please contact support@quantumnous.com
   display: none;
 }
 
+.vchart-tooltip-element {
+  max-height: min(420px, calc(100vh - 32px)) !important;
+  overflow: hidden !important;
+}
+
+.vchart-tooltip-element .vchart-tooltip-content-box {
+  max-height: calc(min(420px, calc(100vh - 32px)) - 48px) !important;
+  overflow-y: auto !important;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.vchart-tooltip-element .vchart-tooltip-content-box::-webkit-scrollbar {
+  display: none;
+}
+
 @utility hover-scrollbar {
   /* Hide scrollbar by default */
   scrollbar-width: thin;

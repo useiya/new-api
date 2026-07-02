@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -106,6 +107,101 @@ func UserConcurrentLimit() gin.HandlerFunc {
 	}
 }
 
+// RelayGlobalConcurrentLimit limits total concurrent relay requests across all
+// authenticated users on this deployment. 0 means unlimited.
+func RelayGlobalConcurrentLimit() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		limit := common.RelayGlobalConcurrentRequests
+
+		current, release, err := acquireRelayGlobalConcurrentSlot(context.Background(), limit)
+		if err != nil {
+			common.SysError(fmt.Sprintf("failed to acquire global relay concurrent slot: %s", err.Error()))
+			c.Next()
+			return
+		}
+		if release == nil {
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"error": map[string]interface{}{
+					"message": fmt.Sprintf("Global relay concurrent request limit exceeded. Maximum %d concurrent requests allowed.", limit),
+					"type":    "concurrent_limit_exceeded",
+					"code":    "rate_limit_exceeded",
+					"param":   nil,
+					"details": map[string]interface{}{
+						"current_concurrent": current - 1,
+						"max_concurrent":     limit,
+						"limit_type":         "global_relay",
+					},
+				},
+			})
+			c.Abort()
+			return
+		}
+
+		common.AddLocalRelayCurrentConcurrent(1)
+		defer func() {
+			common.AddLocalRelayCurrentConcurrent(-1)
+			if decrementErr := release(); decrementErr != nil {
+				common.SysError(fmt.Sprintf("failed to decrement global relay concurrent count: %s", decrementErr.Error()))
+			}
+		}()
+
+		c.Next()
+	}
+}
+
+// AcquireChannelConcurrentSlot acquires one runtime slot for a selected channel.
+// A nil release function means the channel's configured limit has been reached.
+// nil/<=0 channel limits are treated as unlimited and do not allocate a slot.
+func AcquireChannelConcurrentSlot(channel *model.Channel) (current int64, limit int, release func() error, err error) {
+	if channel == nil || channel.MaxConcurrentRequests == nil || *channel.MaxConcurrentRequests <= 0 {
+		return 0, 0, nil, nil
+	}
+	limit = *channel.MaxConcurrentRequests
+	key := fmt.Sprintf("concurrent:channel:%d", channel.Id)
+	current, release, err = acquireConcurrentSlot(context.Background(), key, limit)
+	return current, limit, release, err
+}
+
+// ChannelConcurrentLimitError converts a saturated channel slot into a relay error.
+// The error intentionally uses 429 so existing retry rules can try another channel
+// when the request is not pinned to one specific channel.
+func ChannelConcurrentLimitError(channel *model.Channel, current int64, limit int) *types.NewAPIError {
+	channelID := 0
+	channelName := ""
+	if channel != nil {
+		channelID = channel.Id
+		channelName = channel.Name
+	}
+	return types.NewErrorWithStatusCode(
+		fmt.Errorf("Channel concurrent request limit exceeded. Maximum %d concurrent requests allowed for channel #%d %s.", limit, channelID, channelName),
+		types.ErrorCodeChannelConcurrentLimitExceeded,
+		http.StatusTooManyRequests,
+		types.ErrOptionWithNoRecordErrorLog(),
+	)
+}
+
+func acquireRelayGlobalConcurrentSlot(ctx context.Context, limit int) (int64, func() error, error) {
+	if limit > 0 {
+		return acquireConcurrentSlot(ctx, common.RelayGlobalConcurrentKey, limit)
+	}
+	return acquireUnboundedConcurrentSlot(ctx, common.RelayGlobalConcurrentKey)
+}
+
+func acquireUnboundedConcurrentSlot(ctx context.Context, key string) (int64, func() error, error) {
+	if common.RedisAvailable() {
+		current, err := common.RDB.Incr(ctx, key).Result()
+		if err != nil {
+			common.SysError(fmt.Sprintf("failed to increment Redis concurrent count for %s: %s; falling back to local counter", key, err.Error()))
+			return acquireLocalUnboundedConcurrentSlot(key)
+		}
+		common.RDB.Expire(ctx, key, ConcurrentCounterExpiration)
+		return current, func() error {
+			return releaseRedisConcurrentSlot(ctx, key)
+		}, nil
+	}
+	return acquireLocalUnboundedConcurrentSlot(key)
+}
+
 func acquireConcurrentSlot(ctx context.Context, key string, limit int) (int64, func() error, error) {
 	if common.RedisAvailable() {
 		current, err := common.RDB.Incr(ctx, key).Result()
@@ -125,6 +221,36 @@ func acquireConcurrentSlot(ctx context.Context, key string, limit int) (int64, f
 		}, nil
 	}
 	return acquireLocalConcurrentSlot(key, limit)
+}
+
+func acquireLocalUnboundedConcurrentSlot(key string) (int64, func() error, error) {
+	localConcurrentCounters.Lock()
+	defer localConcurrentCounters.Unlock()
+
+	now := time.Now()
+	counter := localConcurrentCounters.values[key]
+	if counter == nil || now.After(counter.expiresAt) {
+		counter = &localConcurrentCounter{}
+		localConcurrentCounters.values[key] = counter
+	}
+
+	counter.current++
+	counter.expiresAt = now.Add(ConcurrentCounterExpiration)
+	current := counter.current
+
+	return int64(current), func() error {
+		localConcurrentCounters.Lock()
+		defer localConcurrentCounters.Unlock()
+		if latest := localConcurrentCounters.values[key]; latest != nil {
+			latest.current--
+			if latest.current <= 0 {
+				delete(localConcurrentCounters.values, key)
+			} else {
+				latest.expiresAt = time.Now().Add(ConcurrentCounterExpiration)
+			}
+		}
+		return nil
+	}, nil
 }
 
 func releaseRedisConcurrentSlot(ctx context.Context, key string) error {

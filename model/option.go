@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -153,6 +154,8 @@ func InitOptionMap() {
 	common.OptionMap["RelayRealtimeRateLimitDuration"] = strconv.FormatInt(common.RelayRealtimeRateLimitDuration, 10)
 	common.OptionMap["RelayTaskRateLimitNum"] = strconv.Itoa(common.RelayTaskRateLimitNum)
 	common.OptionMap["RelayTaskRateLimitDuration"] = strconv.FormatInt(common.RelayTaskRateLimitDuration, 10)
+	common.OptionMap["RelayGlobalConcurrentRequests"] = strconv.Itoa(common.RelayGlobalConcurrentRequests)
+	common.OptionMap["RelayDownstreamEnabled"] = strconv.FormatBool(common.RelayDownstreamEnabled)
 	common.OptionMap["RelayRequestBodyLimitEnabled"] = strconv.FormatBool(common.RelayRequestBodyLimitEnabled)
 	common.OptionMap["RelayModelsBodyLimitMB"] = strconv.Itoa(common.RelayModelsBodyLimitMB)
 	common.OptionMap["RelayTextBodyLimitMB"] = strconv.Itoa(common.RelayTextBodyLimitMB)
@@ -173,6 +176,14 @@ func InitOptionMap() {
 	common.OptionMap["AttackModeCompressedMaxRatio"] = strconv.Itoa(common.AttackModeCompressedMaxRatio)
 	common.OptionMap["AttackModeResponseBodyLimitMB"] = strconv.Itoa(common.AttackModeResponseBodyLimitMB)
 	common.OptionMap["AttackModeDisableModels"] = strconv.FormatBool(common.AttackModeDisableModels)
+	common.OptionMap["GeoFilterEnabled"] = strconv.FormatBool(constant.GeoFilterEnabled)
+	common.OptionMap["GeoFilterMode"] = constant.GeoFilterMode
+	common.OptionMap["GeoBlockedCountries"] = strings.Join(constant.GeoBlockedCountries, ",")
+	common.OptionMap["GeoAllowedCountries"] = strings.Join(constant.GeoAllowedCountries, ",")
+	common.OptionMap["GeoIPSourceURL"] = constant.GeoIPSourceURL
+	common.OptionMap["GeoIPAutoUpdateEnabled"] = strconv.FormatBool(constant.GeoIPAutoUpdateEnabled)
+	common.OptionMap["GeoIPUpdateIntervalHours"] = strconv.Itoa(constant.GeoIPUpdateIntervalHours)
+	common.OptionMap["GeoIPCacheTTLSeconds"] = strconv.Itoa(constant.GeoIPCacheTTLSeconds)
 	common.OptionMap["ModelRequestRateLimitCount"] = strconv.Itoa(setting.ModelRequestRateLimitCount)
 	common.OptionMap["ModelRequestRateLimitDurationMinutes"] = strconv.Itoa(setting.ModelRequestRateLimitDurationMinutes)
 	common.OptionMap["ModelRequestRateLimitSuccessCount"] = strconv.Itoa(setting.ModelRequestRateLimitSuccessCount)
@@ -196,6 +207,7 @@ func InitOptionMap() {
 	common.OptionMap["MaxChannelAttempts"] = strconv.Itoa(common.MaxChannelAttempts)
 	common.OptionMap["DataExportInterval"] = strconv.Itoa(common.DataExportInterval)
 	common.OptionMap["DataExportDefaultTime"] = common.DataExportDefaultTime
+	common.OptionMap["BatchUpdateEnabled"] = strconv.FormatBool(common.BatchUpdateEnabled)
 	common.OptionMap["DefaultCollapseSidebar"] = strconv.FormatBool(common.DefaultCollapseSidebar)
 	common.OptionMap["MjNotifyEnabled"] = strconv.FormatBool(setting.MjNotifyEnabled)
 	common.OptionMap["MjAccountFilterEnabled"] = strconv.FormatBool(setting.MjAccountFilterEnabled)
@@ -386,6 +398,8 @@ func updateOptionMap(key string, value string) (err error) {
 			common.TaskEnabled = boolValue
 		case "DataExportEnabled":
 			common.DataExportEnabled = boolValue
+		case "BatchUpdateEnabled":
+			common.BatchUpdateEnabled = boolValue
 		case "DefaultCollapseSidebar":
 			common.DefaultCollapseSidebar = boolValue
 		case "MjNotifyEnabled":
@@ -606,6 +620,10 @@ func updateOptionMap(key string, value string) (err error) {
 		common.RelayTaskRateLimitNum, _ = strconv.Atoi(value)
 	case "RelayTaskRateLimitDuration":
 		common.RelayTaskRateLimitDuration, _ = strconv.ParseInt(value, 10, 64)
+	case "RelayGlobalConcurrentRequests":
+		common.RelayGlobalConcurrentRequests, _ = strconv.Atoi(value)
+	case "RelayDownstreamEnabled":
+		common.RelayDownstreamEnabled, _ = strconv.ParseBool(value)
 	case "RelayRequestBodyLimitEnabled":
 		common.RelayRequestBodyLimitEnabled, _ = strconv.ParseBool(value)
 	case "RelayModelsBodyLimitMB":
@@ -646,6 +664,8 @@ func updateOptionMap(key string, value string) (err error) {
 		common.AttackModeResponseBodyLimitMB, _ = strconv.Atoi(value)
 	case "AttackModeDisableModels":
 		common.AttackModeDisableModels, _ = strconv.ParseBool(value)
+	case "GeoFilterEnabled":
+		constant.GeoFilterEnabled, _ = strconv.ParseBool(value)
 	case "ModelRequestRateLimitCount":
 		setting.ModelRequestRateLimitCount, _ = strconv.Atoi(value)
 	case "ModelRequestRateLimitDurationMinutes":
@@ -710,8 +730,45 @@ func updateOptionMap(key string, value string) (err error) {
 		// WaffoPayMethods is read directly from OptionMap via setting.GetWaffoPayMethods().
 		// The value is already stored in OptionMap at the top of this function (line: common.OptionMap[key] = value).
 		// No additional in-memory variable to update.
+	case "GeoFilterMode":
+		constant.GeoFilterMode = strings.TrimSpace(value)
+	case "GeoBlockedCountries":
+		constant.GeoBlockedCountries = parseCountryCodeList(value)
+	case "GeoAllowedCountries":
+		constant.GeoAllowedCountries = parseCountryCodeList(value)
+	case "GeoIPSourceURL":
+		constant.GeoIPSourceURL = strings.TrimSpace(value)
+	case "GeoIPAutoUpdateEnabled":
+		constant.GeoIPAutoUpdateEnabled, _ = strconv.ParseBool(value)
+	case "GeoIPUpdateIntervalHours":
+		constant.GeoIPUpdateIntervalHours, _ = strconv.Atoi(value)
+	case "GeoIPCacheTTLSeconds":
+		constant.GeoIPCacheTTLSeconds, _ = strconv.Atoi(value)
 	}
 	return err
+}
+
+func parseCountryCodeList(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	})
+	codes := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		code := strings.ToUpper(strings.TrimSpace(part))
+		if code == "" {
+			continue
+		}
+		if _, ok := seen[code]; ok {
+			continue
+		}
+		seen[code] = struct{}{}
+		codes = append(codes, code)
+	}
+	return codes
 }
 
 // handleConfigUpdate 处理分层配置更新，返回是否已处理

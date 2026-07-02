@@ -34,12 +34,9 @@ const OPERATIONS_SECTIONS = [
     build: (settings: OperationsSettings) => (
       <SystemBehaviorSection
         defaultValues={{
-<<<<<<< HEAD
           RetryTimes: settings.RetryTimes,
           MaxChannelAttempts: settings.MaxChannelAttempts,
           UserMaxConcurrentRequests: settings.UserMaxConcurrentRequests,
-=======
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
           DefaultCollapseSidebar: settings.DefaultCollapseSidebar,
           DemoSiteEnabled: settings.DemoSiteEnabled,
           SelfUseModeEnabled: settings.SelfUseModeEnabled,
@@ -48,7 +45,6 @@ const OPERATIONS_SECTIONS = [
     ),
   },
   {
-<<<<<<< HEAD
     id: 'relay-security',
     titleKey: 'Relay Security',
     build: (settings: OperationsSettings) => (
@@ -73,6 +69,8 @@ const OPERATIONS_SECTIONS = [
             settings.RelayRealtimeRateLimitDuration,
           RelayTaskRateLimitNum: settings.RelayTaskRateLimitNum,
           RelayTaskRateLimitDuration: settings.RelayTaskRateLimitDuration,
+          RelayGlobalConcurrentRequests: settings.RelayGlobalConcurrentRequests,
+          RelayDownstreamEnabled: settings.RelayDownstreamEnabled,
           RelayRequestBodyLimitEnabled: settings.RelayRequestBodyLimitEnabled,
           RelayModelsBodyLimitMB: settings.RelayModelsBodyLimitMB,
           RelayTextBodyLimitMB: settings.RelayTextBodyLimitMB,
@@ -95,28 +93,36 @@ const OPERATIONS_SECTIONS = [
           AttackModeCompressedMaxRatio: settings.AttackModeCompressedMaxRatio,
           AttackModeResponseBodyLimitMB: settings.AttackModeResponseBodyLimitMB,
           AttackModeDisableModels: settings.AttackModeDisableModels,
+          GeoFilterEnabled: settings.GeoFilterEnabled,
+          GeoFilterMode: settings.GeoFilterMode,
+          GeoBlockedCountries: settings.GeoBlockedCountries,
+          GeoAllowedCountries: settings.GeoAllowedCountries,
+          GeoIPSourceURL: settings.GeoIPSourceURL,
+          GeoIPAutoUpdateEnabled: settings.GeoIPAutoUpdateEnabled,
+          GeoIPUpdateIntervalHours: settings.GeoIPUpdateIntervalHours,
+          GeoIPCacheTTLSeconds: settings.GeoIPCacheTTLSeconds,
         }}
       />
     ),
   },
   {
     id: 'monitoring',
-=======
-    id: 'alerts',
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
     titleKey: 'Monitoring & Alerts',
     build: (settings: OperationsSettings) => (
       <MonitoringSettingsSection
         defaultValues={{
+          ChannelDisableThreshold: settings.ChannelDisableThreshold,
           QuotaRemindThreshold: settings.QuotaRemindThreshold,
-          'perf_metrics_setting.enabled':
-            settings['perf_metrics_setting.enabled'] ?? true,
-          'perf_metrics_setting.flush_interval':
-            settings['perf_metrics_setting.flush_interval'] ?? 5,
-          'perf_metrics_setting.bucket_time':
-            settings['perf_metrics_setting.bucket_time'] ?? 'hour',
-          'perf_metrics_setting.retention_days':
-            settings['perf_metrics_setting.retention_days'] ?? 0,
+          AutomaticDisableChannelEnabled:
+            settings.AutomaticDisableChannelEnabled,
+          AutomaticEnableChannelEnabled: settings.AutomaticEnableChannelEnabled,
+          AutomaticDisableKeywords: settings.AutomaticDisableKeywords,
+          AutomaticDisableStatusCodes: settings.AutomaticDisableStatusCodes,
+          AutomaticRetryStatusCodes: settings.AutomaticRetryStatusCodes,
+          'monitor_setting.auto_test_channel_enabled':
+            settings['monitor_setting.auto_test_channel_enabled'],
+          'monitor_setting.auto_test_channel_minutes':
+            settings['monitor_setting.auto_test_channel_minutes'],
         }}
       />
     ),
@@ -185,6 +191,14 @@ const OPERATIONS_SECTIONS = [
             settings['performance_setting.monitor_memory_threshold'] ?? 90,
           'performance_setting.monitor_disk_threshold':
             settings['performance_setting.monitor_disk_threshold'] ?? 95,
+          'perf_metrics_setting.enabled':
+            settings['perf_metrics_setting.enabled'] ?? true,
+          'perf_metrics_setting.flush_interval':
+            settings['perf_metrics_setting.flush_interval'] ?? 5,
+          'perf_metrics_setting.bucket_time':
+            settings['perf_metrics_setting.bucket_time'] ?? 'hour',
+          'perf_metrics_setting.retention_days':
+            settings['perf_metrics_setting.retention_days'] ?? 0,
         }}
       />
     ),

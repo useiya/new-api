@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useCallback } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
   Clock3,
@@ -28,17 +30,7 @@ import {
   WalletCards,
   type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { getDashboardStats } from '@/features/dashboard/api'
-import type {
-  DashboardModelUsageStats,
-  DashboardStats,
-  DashboardSystemStatus,
-  DashboardUserUsageStats,
-} from '@/features/dashboard/types'
-import { getCommonHeaders } from '@/lib/api'
 import {
   formatCurrencyUSD,
   formatNumber,
@@ -46,6 +38,7 @@ import {
   formatTokens,
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -55,12 +48,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Badge } from '@/components/ui/badge'
+import { getDashboardStats } from '@/features/dashboard/api'
+import type {
+  DashboardModelUsageStats,
+  DashboardStats,
+  DashboardSystemStatus,
+  DashboardUserUsageStats,
+} from '@/features/dashboard/types'
 import { PanelWrapper } from '../ui/panel-wrapper'
 import { StatCard, type StatCardDetail } from '../ui/stat-card'
 
-const REALTIME_STATS_REFRESH_MS = 5000
-const REALTIME_STATS_STREAM_INTERVAL_SECONDS = 5
+const REALTIME_STATS_REFRESH_MS = 60_000
 
 type RealtimeStatCardConfig = {
   title: string
@@ -94,67 +92,6 @@ function statusVariant(value?: string) {
 
 function statusTone(value?: string) {
   return value === 'online' ? 'text-success' : 'text-destructive'
-}
-
-function parseSseDataPayload(payload: string): DashboardStats | null {
-  const trimmed = payload.trim()
-  if (!trimmed) return null
-
-  try {
-    const parsed = JSON.parse(trimmed) as DashboardStats | string
-    if (typeof parsed === 'string') {
-      return JSON.parse(parsed) as DashboardStats
-    }
-    return parsed
-  } catch {
-    return null
-  }
-}
-
-function parseSseBlock(block: string): DashboardStats | null {
-  const data = block
-    .split('\n')
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice(5).trimStart())
-    .join('\n')
-
-  return parseSseDataPayload(data)
-}
-
-async function readDashboardStatsStream(
-  signal: AbortSignal,
-  onStats: (stats: DashboardStats) => void
-) {
-  const response = await fetch(
-    `/api/dashboard/stats/stream?interval=${REALTIME_STATS_STREAM_INTERVAL_SECONDS}`,
-    {
-      credentials: 'include',
-      headers: getCommonHeaders(),
-      signal,
-    }
-  )
-
-  if (!response.ok || !response.body) {
-    throw new Error(`Dashboard stats stream failed: ${response.status}`)
-  }
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-
-    buffer += decoder.decode(value, { stream: true })
-    const blocks = buffer.split(/\r?\n\r?\n/)
-    buffer = blocks.pop() ?? ''
-
-    for (const block of blocks) {
-      const stats = parseSseBlock(block)
-      if (stats) onStats(stats)
-    }
-  }
 }
 
 function UsageRow(props: {
@@ -355,43 +292,22 @@ function UsersRankingTable(props: {
 
 export function RealtimeStatsDashboard() {
   const { t } = useTranslation()
-  const [streamStats, setStreamStats] = useState<DashboardStats | null>(null)
-  const [streamError, setStreamError] = useState(false)
   const statsQuery = useQuery({
     queryKey: ['dashboard', 'realtime-stats'],
     queryFn: () => getDashboardStats(),
-    refetchInterval: streamError ? REALTIME_STATS_REFRESH_MS : false,
+    refetchInterval: REALTIME_STATS_REFRESH_MS,
     staleTime: 0,
     retry: 1,
   })
   const { refetch } = statsQuery
 
-  useEffect(() => {
-    const controller = new AbortController()
-
-    readDashboardStatsStream(controller.signal, (nextStats) => {
-      setStreamStats(nextStats)
-      setStreamError(false)
-    }).catch((err: unknown) => {
-      if (!controller.signal.aborted && err) {
-        setStreamError(true)
-      }
-    })
-
-    return () => controller.abort()
-  }, [])
-
   const handleRefresh = useCallback(() => {
-    refetch().then((result) => {
-      if (result.data?.data) {
-        setStreamStats(result.data.data)
-      }
-    })
+    refetch()
   }, [refetch])
 
-  const stats = streamStats ?? statsQuery.data?.data
+  const stats = statsQuery.data?.data
   const loading = !stats && statsQuery.isLoading
-  const error = !stats && (statsQuery.isError || streamError)
+  const error = !stats && statsQuery.isError
   const rate = successRate(stats)
 
   const cards: RealtimeStatCardConfig[] = [
@@ -534,7 +450,6 @@ export function RealtimeStatsDashboard() {
           <Badge variant={stats?.cache_hit ? 'secondary' : 'outline'}>
             {stats?.cache_hit ? t('Cache Hit') : t('Live Data')}
           </Badge>
-          {streamError && <Badge variant='outline'>{t('Polling Fallback')}</Badge>}
         </div>
         <Button
           type='button'
@@ -560,10 +475,7 @@ export function RealtimeStatsDashboard() {
 
       <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>
         {cards.map((card) => (
-          <div
-            key={card.title}
-            className='console-panel p-4 sm:p-5'
-          >
+          <div key={card.title} className='console-panel p-4 sm:p-5'>
             <StatCard
               {...card}
               loading={loading}

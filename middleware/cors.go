@@ -27,14 +27,21 @@ func CORS() gin.HandlerFunc {
 		}
 		log.Printf("CORS: Using whitelist mode with %d origins", len(config.AllowOrigins))
 	} else {
-		// 未配置白名单
 		if common.IsProductionLike() {
-			// 生产环境必须配置白名单
-			log.Fatal("CORS_ALLOW_ORIGINS must be set in production environment")
+			// 生产环境默认不开放跨域；同源请求由 gin-contrib/cors 内部直接放行。
+			config.AllowOriginWithContextFunc = func(c *gin.Context, origin string) bool {
+				if c == nil || c.Request == nil {
+					return false
+				}
+				host := c.Request.Host
+				return origin == "http://"+host || origin == "https://"+host
+			}
+			log.Println("CORS: no whitelist configured; cross-origin requests are disabled in production mode")
+		} else {
+			// 开发环境允许所有来源
+			config.AllowAllOrigins = true
+			log.Println("WARNING: CORS allows all origins (development mode)")
 		}
-		// 开发环境允许所有来源
-		config.AllowAllOrigins = true
-		log.Println("WARNING: CORS allows all origins (development mode)")
 	}
 
 	config.AllowCredentials = true

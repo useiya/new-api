@@ -93,12 +93,11 @@ const (
 	LogTypeLogin   = 7
 )
 
-<<<<<<< HEAD
 const (
 	LogRequestModeRequest    = "request"
 	LogRequestModeNonRequest = "non_request"
 )
-=======
+
 func ensureLogRequestId(log *Log) {
 	if log != nil && log.RequestId == "" {
 		log.RequestId = common.NewRequestId()
@@ -119,7 +118,6 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 		logs[i].Id = startIdx + i + 1
 	}
 }
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
@@ -636,20 +634,12 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-<<<<<<< HEAD
 func SumUsedQuota(logType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
-	tx := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("sum(quota) quota")
-	tokenQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("sum(prompt_tokens) + sum(completion_tokens) token")
+	tx := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("COALESCE(sum(quota), 0) quota")
+	tokenQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) token")
 
 	// 为rpm和tpm创建单独的查询
-	rpmTpmQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("count(*) rpm, sum(prompt_tokens) + sum(completion_tokens) tpm")
-=======
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
-	tx := LOG_DB.Table("logs").Select("COALESCE(sum(quota), 0) quota")
-
-	// 为rpm和tpm创建单独的查询
-	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+	rpmTpmQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
 
 	if tx, err = applyExplicitLogTextFilter(tx, "username", username); err != nil {
 		return stat, err

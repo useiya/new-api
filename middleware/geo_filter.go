@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,63 +13,22 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
-	"github.com/oschwald/geoip2-golang"
+	"github.com/go-redis/redis/v8"
 )
 
 var (
-	geoipDB    *geoip2.Reader
-	geoipMutex sync.RWMutex
-	geoCache   sync.Map // IP -> country code cache
+	geoCache sync.Map // IP -> country code cache
 )
 
-// InitGeoIP 初始化GeoIP数据库
-func InitGeoIP(dbPath string) error {
-	geoipMutex.Lock()
-	defer geoipMutex.Unlock()
-
-	if dbPath == "" {
-		return fmt.Errorf("GeoIP database path is empty")
-	}
-
-	db, err := geoip2.Open(dbPath)
-	if err != nil {
-		return fmt.Errorf("failed to open GeoIP database: %w", err)
-	}
-
-	geoipDB = db
-	common.SysLog(fmt.Sprintf("GeoIP database loaded: %s", dbPath))
-	return nil
-}
-
-// CloseGeoIP 关闭GeoIP数据库
-func CloseGeoIP() {
-	geoipMutex.Lock()
-	defer geoipMutex.Unlock()
-
-	if geoipDB != nil {
-		geoipDB.Close()
-		geoipDB = nil
-		common.SysLog("GeoIP database closed")
-	}
-}
+const geoCountryCacheMiss = "__MISS__"
 
 // GeoFilter IP地理位置过滤中间件
 func GeoFilter() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 检查功能是否启用
 		if !constant.GeoFilterEnabled {
-			c.Next()
-			return
-		}
-
-		// 检查数据库是否已加载
-		geoipMutex.RLock()
-		dbLoaded := geoipDB != nil
-		geoipMutex.RUnlock()
-
-		if !dbLoaded {
-			logger.LogWarn(c.Request.Context(), "GeoIP database not loaded, skipping geo filter")
 			c.Next()
 			return
 		}
@@ -159,55 +120,105 @@ func GetRealIP(c *gin.Context) string {
 
 // GetCountryCode 查询IP对应的国家代码
 func GetCountryCode(ip net.IP) (string, error) {
-	geoipMutex.RLock()
-	defer geoipMutex.RUnlock()
-
-	if geoipDB == nil {
-		return "", fmt.Errorf("GeoIP database not initialized")
-	}
-
-	record, err := geoipDB.Country(ip)
-	if err != nil {
-		return "", err
-	}
-
-	return record.Country.IsoCode, nil
+	return model.LookupGeoIPCountry(ip)
 }
 
 // GetCountryCodeCached 查询IP对应的国家代码（带缓存）
 func GetCountryCodeCached(ip net.IP) (string, error) {
 	ipStr := ip.String()
-
-	// 检查缓存
-	if cached, ok := geoCache.Load(ipStr); ok {
-		if entry, ok := cached.(cacheEntry); ok {
-			// 缓存未过期
-			if time.Now().Before(entry.expireAt) {
-				return entry.countryCode, nil
-			}
-			// 缓存过期，删除
-			geoCache.Delete(ipStr)
-		}
+	if countryCode, ok := loadGeoCountryFromMemory(ipStr); ok {
+		return countryCode, nil
+	}
+	if countryCode, ok := loadGeoCountryFromRedis(ipStr); ok {
+		storeGeoCountryInMemory(ipStr, countryCode)
+		return countryCode, nil
 	}
 
-	// 查询数据库
 	code, err := GetCountryCode(ip)
 	if err != nil {
 		return "", err
 	}
-
-	// 缓存结果（5分钟）
-	geoCache.Store(ipStr, cacheEntry{
-		countryCode: code,
-		expireAt:    time.Now().Add(5 * time.Minute),
-	})
-
+	storeGeoCountryInCaches(ipStr, code)
 	return code, nil
 }
 
 type cacheEntry struct {
 	countryCode string
 	expireAt    time.Time
+}
+
+func geoCountryCacheTTL() time.Duration {
+	ttlSeconds := constant.GeoIPCacheTTLSeconds
+	if ttlSeconds <= 0 {
+		ttlSeconds = 300
+	}
+	return time.Duration(ttlSeconds) * time.Second
+}
+
+func geoCountryCacheKey(ip string) string {
+	return "geoip:country:v1:" + ip
+}
+
+func encodeGeoCountryCacheValue(countryCode string) string {
+	if countryCode == "" {
+		return geoCountryCacheMiss
+	}
+	return countryCode
+}
+
+func decodeGeoCountryCacheValue(value string) string {
+	if value == geoCountryCacheMiss {
+		return ""
+	}
+	return value
+}
+
+func loadGeoCountryFromMemory(ip string) (string, bool) {
+	cached, ok := geoCache.Load(ip)
+	if !ok {
+		return "", false
+	}
+	entry, ok := cached.(cacheEntry)
+	if !ok {
+		geoCache.Delete(ip)
+		return "", false
+	}
+	if time.Now().After(entry.expireAt) {
+		geoCache.Delete(ip)
+		return "", false
+	}
+	return entry.countryCode, true
+}
+
+func loadGeoCountryFromRedis(ip string) (string, bool) {
+	if !common.RedisAvailable() {
+		return "", false
+	}
+	value, err := common.RedisGet(geoCountryCacheKey(ip))
+	if err == nil {
+		return decodeGeoCountryCacheValue(value), true
+	}
+	if errors.Is(err, redis.Nil) {
+		return "", false
+	}
+	common.SysLog(fmt.Sprintf("GeoIP Redis lookup failed for %s: %v", ip, err))
+	return "", false
+}
+
+func storeGeoCountryInMemory(ip string, countryCode string) {
+	geoCache.Store(ip, cacheEntry{
+		countryCode: countryCode,
+		expireAt:    time.Now().Add(geoCountryCacheTTL()),
+	})
+}
+
+func storeGeoCountryInCaches(ip string, countryCode string) {
+	storeGeoCountryInMemory(ip, countryCode)
+	if common.RedisAvailable() {
+		if err := common.RedisSet(geoCountryCacheKey(ip), encodeGeoCountryCacheValue(countryCode), geoCountryCacheTTL()); err != nil {
+			common.SysLog(fmt.Sprintf("GeoIP Redis cache set failed for %s: %v", ip, err))
+		}
+	}
 }
 
 // IsBlocked 检查国家是否被封禁
@@ -254,6 +265,27 @@ func ClearGeoCache() {
 		geoCache.Delete(key)
 		return true
 	})
+	if common.RedisAvailable() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var cursor uint64
+		for {
+			keys, nextCursor, err := common.RDB.Scan(ctx, cursor, "geoip:country:v1:*", 1000).Result()
+			if err != nil {
+				common.SysLog("GeoIP Redis cache clear failed: " + err.Error())
+				break
+			}
+			if len(keys) > 0 {
+				if err := common.RDB.Del(ctx, keys...).Err(); err != nil {
+					common.SysLog("GeoIP Redis cache delete failed: " + err.Error())
+				}
+			}
+			cursor = nextCursor
+			if cursor == 0 {
+				break
+			}
+		}
+	}
 	common.SysLog("GeoIP cache cleared")
 }
 
@@ -271,6 +303,7 @@ func GetGeoCacheStats() map[string]interface{} {
 		"mode":       constant.GeoFilterMode,
 		"blocked":    constant.GeoBlockedCountries,
 		"allowed":    constant.GeoAllowedCountries,
+		"cache_ttl":  geoCountryCacheTTL().Seconds(),
 	}
 }
 

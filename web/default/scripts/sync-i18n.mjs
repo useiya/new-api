@@ -43,10 +43,12 @@ const BRAND_AND_LITERAL_KEYS = new Set([
   'ChatGPT',
   'ChatGPT Subscription (Codex)',
   'Claude',
+  'Claude Code',
   'Client ID',
   'Client Secret',
   'Cloudflare',
   'Cohere',
+  'DB: {{status}}',
   'DeepSeek',
   'Discord',
   'DoubaoVideo',
@@ -60,6 +62,8 @@ const BRAND_AND_LITERAL_KEYS = new Set([
   'LinuxDO',
   'MjProxy',
   'MjProxyPlus',
+  'Midjourney',
+  'MidjourneyPlus',
   'MiniMax',
   'Mistral',
   'MokaAI',
@@ -80,6 +84,7 @@ const BRAND_AND_LITERAL_KEYS = new Set([
   'QuantumNous',
   'Quota:',
   'Replicate',
+  'Redis: {{status}}',
   'SiliconFlow',
   'Stripe',
   'Submodel',
@@ -176,13 +181,13 @@ function reorderLikeBase(base, target, fill, extras, missing, currentPath = []) 
   return target === undefined ? (fill ?? base) : target
 }
 
-function isLikelyUntranslated({ locale, baseValue, value }) {
+function isLikelyUntranslated({ locale, currentKey, baseValue, value }) {
   if (typeof value !== 'string' || typeof baseValue !== 'string') return false
   if (value !== baseValue) return false
 
   // Skip short tokens / acronyms / ids
   const s = baseValue.trim()
-  if (BRAND_AND_LITERAL_KEYS.has(s)) return false
+  if (BRAND_AND_LITERAL_KEYS.has(s) || BRAND_AND_LITERAL_KEYS.has(`${currentKey}`)) return false
   if (
     /^https?:\/\//.test(s) ||
     /^\/[\w/-]+/.test(s) ||
@@ -275,7 +280,7 @@ async function main() {
       for (const k of Object.keys(compareTrans)) {
         const baseValue = compareTrans[k]
         const value = trans[k]
-        if (isLikelyUntranslated({ locale, baseValue, value })) {
+        if (isLikelyUntranslated({ locale, currentKey: k, baseValue, value })) {
           untranslated[k] = value
         }
       }

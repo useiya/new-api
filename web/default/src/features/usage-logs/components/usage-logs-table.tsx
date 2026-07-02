@@ -184,6 +184,8 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
       tableClassName={cn(
         '[&_[data-slot=table]]:text-[13px] [&_[data-slot=table]_td]:text-[13px] [&_[data-slot=table]_td_*]:text-[13px] [&_[data-slot=table]_th]:text-[13px] [&_[data-slot=table]_th_*]:text-[13px]'
       )}
+      tableBodyClassName='bg-transparent'
+      emptyCellClassName='h-[400px] bg-transparent p-0 text-center align-middle'
       mobile={
         <UsageLogsMobileList
           table={table}

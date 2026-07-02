@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/types"
@@ -23,6 +24,46 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 	}
 	relayInfo.Billing = session
 	return nil
+}
+
+func EstimateFallbackQuota(relayInfo *relaycommon.RelayInfo) int {
+	if relayInfo == nil {
+		return 0
+	}
+	if snap := relayInfo.TieredBillingSnapshot; snap != nil && snap.EstimatedQuotaAfterGroup > 0 {
+		return snap.EstimatedQuotaAfterGroup
+	}
+	if relayInfo.FinalPreConsumedQuota > 0 {
+		return relayInfo.FinalPreConsumedQuota
+	}
+	if relayInfo.PriceData.UsePrice && relayInfo.PriceData.ModelPrice > 0 {
+		quota := int(relayInfo.PriceData.ModelPrice * common.QuotaPerUnit * relayInfo.PriceData.GroupRatioInfo.GroupRatio)
+		if quota > 0 {
+			return quota
+		}
+	}
+	promptTokens := relayInfo.GetEstimatePromptTokens()
+	if promptTokens > 0 {
+		quota := int(float64(promptTokens) * relayInfo.PriceData.ModelRatio * relayInfo.PriceData.GroupRatioInfo.GroupRatio)
+		if quota > 0 {
+			return quota
+		}
+	}
+	if relayInfo.UpstreamDispatched {
+		return 1
+	}
+	return 0
+}
+
+func SettleBillingWithFallback(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, reason string) error {
+	quota := EstimateFallbackQuota(relayInfo)
+	if quota <= 0 {
+		return nil
+	}
+	relayInfo.BillingAmbiguous = true
+	relayInfo.BillingFallbackReason = reason
+	logger.LogWarn(ctx, fmt.Sprintf("上游计费状态不确定，使用兜底计费：%s（原因：%s）", logger.FormatQuota(quota), reason))
+	return SettleBilling(ctx, relayInfo, quota)
 }
 
 // ---------------------------------------------------------------------------

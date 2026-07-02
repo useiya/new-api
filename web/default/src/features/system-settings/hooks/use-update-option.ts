@@ -22,6 +22,12 @@ import { toast } from 'sonner'
 import { updateSystemOption } from '../api'
 import type { UpdateOptionRequest } from '../types'
 
+type UpdateOptionMutationRequest = UpdateOptionRequest & {
+  silent?: boolean
+}
+
+const SYSTEM_OPTION_SUCCESS_TOAST_ID = 'system-option-update-success'
+
 // Configuration keys that require status refresh
 const STATUS_RELATED_KEYS = [
   'theme.frontend',
@@ -42,7 +48,10 @@ export function useUpdateOption() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (request: UpdateOptionRequest) => updateSystemOption(request),
+    mutationFn: ({
+      silent: _silent,
+      ...request
+    }: UpdateOptionMutationRequest) => updateSystemOption(request),
     onSuccess: (data, variables) => {
       if (data.success) {
         // Always refresh system-options
@@ -58,7 +67,11 @@ export function useUpdateOption() {
           }
         }
 
-        toast.success(i18next.t('Setting updated successfully'))
+        if (!variables.silent) {
+          toast.success(i18next.t('Setting updated successfully'), {
+            id: SYSTEM_OPTION_SUCCESS_TOAST_ID,
+          })
+        }
       } else {
         toast.error(data.message || i18next.t('Failed to update setting'))
       }

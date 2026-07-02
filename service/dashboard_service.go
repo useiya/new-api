@@ -233,30 +233,20 @@ func fetchChannelStats(stats *dto.DashboardStats) error {
 
 // fetchConcurrentStats 并发统计
 func fetchConcurrentStats(ctx context.Context, stats *dto.DashboardStats) error {
-	if !common.RedisEnabled {
-		return nil
-	}
-
-	// 当前并发数（遍历所有 concurrent:* key）
-	var totalConcurrent int64
-
-	// 用户级并发
-	userKeys, _ := common.RDB.Keys(ctx, "concurrent:user:*").Result()
-	for _, key := range userKeys {
-		count, _ := common.RDB.Get(ctx, key).Int()
-		totalConcurrent += int64(count)
-	}
-
-	// Token 级并发
-	tokenKeys, _ := common.RDB.Keys(ctx, "concurrent:token:*").Result()
-	for _, key := range tokenKeys {
-		count, _ := common.RDB.Get(ctx, key).Int()
-		totalConcurrent += int64(count)
+	totalConcurrent := common.GetLocalRelayCurrentConcurrent()
+	if common.RedisAvailable() {
+		if current, err := common.RDB.Get(ctx, common.RelayGlobalConcurrentKey).Int64(); err == nil {
+			totalConcurrent = current
+		}
 	}
 
 	stats.CurrentConcurrent = totalConcurrent
 
-	// 今日峰值并发（从 Redis 读取）
+	if !common.RedisAvailable() {
+		stats.TodayPeakConcurrent = totalConcurrent
+		return nil
+	}
+
 	peakKey := fmt.Sprintf("concurrent:peak:%s", time.Now().Format("2006-01-02"))
 	peak, _ := common.RDB.Get(ctx, peakKey).Int()
 	stats.TodayPeakConcurrent = int64(peak)

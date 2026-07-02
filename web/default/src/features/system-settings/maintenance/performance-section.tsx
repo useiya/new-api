@@ -93,6 +93,10 @@ type FlatPerfDefaults = {
   'performance_setting.monitor_cpu_threshold': number
   'performance_setting.monitor_memory_threshold': number
   'performance_setting.monitor_disk_threshold': number
+  'perf_metrics_setting.enabled'?: boolean
+  'perf_metrics_setting.flush_interval'?: number
+  'perf_metrics_setting.bucket_time'?: 'hour' | 'minute' | '5min'
+  'perf_metrics_setting.retention_days'?: number
 }
 
 const buildFormDefaults = (defaults: FlatPerfDefaults): PerfFormInput => ({
@@ -235,9 +239,11 @@ export function PerformanceSection(props: Props) {
     }
 
     for (const key of changedKeys) {
+      const value = normalized[key]
+      if (value === undefined) continue
       await updateOption.mutateAsync({
         key,
-        value: normalized[key],
+        value,
       })
     }
 

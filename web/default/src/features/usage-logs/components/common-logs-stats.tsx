@@ -94,7 +94,13 @@ export function CommonLogsStats() {
       />
       <StatBadge
         label={t('Tokens')}
-        value={sensitiveVisible ? formatTokens(stats?.token || 0) : '••••'}
+        value={
+          sensitiveVisible
+            ? stats?.token
+              ? formatTokens(stats.token)
+              : 0
+            : '••••'
+        }
         accent='bg-violet-500/70'
       />
       <StatBadge

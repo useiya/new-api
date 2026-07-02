@@ -69,9 +69,12 @@ export function TableEmpty({
   const resolvedDescription =
     description ?? t('No records found. Try adjusting your filters.')
   return (
-    <TableRow>
-      <TableCell colSpan={colSpan} className='h-[400px] p-0'>
-        <Empty>
+    <TableRow className='bg-transparent hover:bg-transparent'>
+      <TableCell
+        colSpan={colSpan}
+        className='h-[400px] bg-transparent p-0 text-center align-middle'
+      >
+        <Empty className='mx-auto'>
           <EmptyHeader>
             <EmptyMedia variant='icon'>
               {icon || <Database className='size-6' />}

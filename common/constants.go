@@ -261,6 +261,8 @@ var (
 	RelayRealtimeRateLimitDuration  = int64(60)
 	RelayTaskRateLimitNum           = 10
 	RelayTaskRateLimitDuration      = int64(60)
+	RelayGlobalConcurrentRequests   = 0
+	RelayDownstreamEnabled          = true
 
 	RelayRequestBodyLimitEnabled = true
 	RelayModelsBodyLimitMB       = 1

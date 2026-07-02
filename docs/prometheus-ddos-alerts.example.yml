@@ -1,0 +1,95 @@
+groups:
+  - name: new-api-ddos-alerts
+    rules:
+      - alert: NewApiHighRelayRateLimitRejects
+        expr: sum(rate(rate_limit_rejects_total{endpoint="relay"}[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+          category: ddos
+        annotations:
+          summary: "High Relay rate/security rejects"
+          description: "Relay rate/security rejects are above 5/s for 5 minutes. Check attack mode, CDN/WAF, and Nginx logs."
+
+      - alert: NewApiCriticalRelayRateLimitRejects
+        expr: sum(rate(rate_limit_rejects_total{endpoint="relay"}[2m])) > 20
+        for: 2m
+        labels:
+          severity: critical
+          category: ddos
+        annotations:
+          summary: "Critical Relay reject spike"
+          description: "Relay rejects are above 20/s. Consider enabling Relay Attack Mode and tightening CDN/WAF rules."
+
+      - alert: NewApiHigh429Ratio
+        expr: |
+          (
+            sum(rate(http_requests_total{status="429"}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 1)
+          ) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+          category: ddos
+        annotations:
+          summary: "High HTTP 429 ratio"
+          description: "More than 20% of requests are being throttled. Verify whether this is attack traffic or overly strict limits."
+
+      - alert: NewApiRelayTrafficSpike
+        expr: sum(rate(http_requests_total{endpoint=~"/v1.*|/v1beta.*|/mj.*|/suno.*"}[5m])) > 200
+        for: 5m
+        labels:
+          severity: warning
+          category: ddos
+        annotations:
+          summary: "Relay traffic spike"
+          description: "Relay request rate exceeded 200/s for 5 minutes. Compare with Nginx/CDN logs and upstream error rate."
+
+      - alert: NewApiHighInFlightRequests
+        expr: http_requests_in_flight > 500
+        for: 5m
+        labels:
+          severity: warning
+          category: capacity
+        annotations:
+          summary: "High in-flight requests"
+          description: "In-flight HTTP requests are high. Check streaming/realtime usage, slow upstreams, and DDoS symptoms."
+
+      - alert: NewApiP95LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, endpoint)
+          ) > 10
+        for: 10m
+        labels:
+          severity: warning
+          category: latency
+        annotations:
+          summary: "High p95 HTTP latency"
+          description: "p95 latency exceeded 10s for endpoint {{ $labels.endpoint }}. Check upstream providers, Redis, DB, and active attacks."
+
+      - alert: NewApiLargeRequestBodies
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_size_bytes_bucket[5m])) by (le, endpoint)
+          ) > 33554432
+        for: 10m
+        labels:
+          severity: warning
+          category: ddos
+        annotations:
+          summary: "Large request bodies observed"
+          description: "p95 request body size exceeded 32MB for endpoint {{ $labels.endpoint }}. Check body limits and possible upload/body flood."
+
+      - alert: NewApiNoTrafficButInstanceUp
+        expr: sum(rate(http_requests_total[10m])) == 0
+        for: 30m
+        labels:
+          severity: info
+          category: availability
+        annotations:
+          summary: "No HTTP traffic observed"
+          description: "No HTTP traffic observed for 30 minutes. This may be normal for idle environments; otherwise check scrape labels, routing, or outage."

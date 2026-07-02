@@ -17,9 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import * as z from 'zod'
-import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation } from '@tanstack/react-query'
+import { RefreshCw } from 'lucide-react'
+import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+
+import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -30,7 +35,18 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+
+import { startGeoIPUpdateTask } from '../api'
 import {
   SettingsForm,
   SettingsSwitchContent,
@@ -60,6 +76,8 @@ const relaySecuritySchema = z.object({
   RelayRealtimeRateLimitDuration: z.coerce.number().min(1).max(86400),
   RelayTaskRateLimitNum: z.coerce.number().min(0).max(1000000),
   RelayTaskRateLimitDuration: z.coerce.number().min(1).max(86400),
+  RelayGlobalConcurrentRequests: z.coerce.number().min(0).max(1000000),
+  RelayDownstreamEnabled: z.boolean(),
   RelayRequestBodyLimitEnabled: z.boolean(),
   RelayModelsBodyLimitMB: z.coerce.number().min(0).max(1024),
   RelayTextBodyLimitMB: z.coerce.number().min(0).max(1024),
@@ -80,6 +98,14 @@ const relaySecuritySchema = z.object({
   AttackModeCompressedMaxRatio: z.coerce.number().min(1).max(10000),
   AttackModeResponseBodyLimitMB: z.coerce.number().min(0).max(1024),
   AttackModeDisableModels: z.boolean(),
+  GeoFilterEnabled: z.boolean(),
+  GeoFilterMode: z.enum(['blacklist', 'whitelist']),
+  GeoBlockedCountries: z.string(),
+  GeoAllowedCountries: z.string(),
+  GeoIPSourceURL: z.string().trim(),
+  GeoIPAutoUpdateEnabled: z.boolean(),
+  GeoIPUpdateIntervalHours: z.coerce.number().min(1).max(8760),
+  GeoIPCacheTTLSeconds: z.coerce.number().min(1).max(86400),
 })
 
 type RelaySecurityFormValues = z.infer<typeof relaySecuritySchema>
@@ -199,11 +225,50 @@ const relayBodyRows: Array<{
   },
 ]
 
+const geoOptionSaveOrder = [
+  'GeoIPSourceURL',
+  'GeoIPUpdateIntervalHours',
+  'GeoIPCacheTTLSeconds',
+  'GeoIPAutoUpdateEnabled',
+  'GeoFilterMode',
+  'GeoBlockedCountries',
+  'GeoAllowedCountries',
+  'GeoFilterEnabled',
+] as const
+
+const normalizeCountryCodeInput = (value: string) =>
+  value
+    .split(/[\s,]+/)
+    .map((entry) => entry.trim().toUpperCase())
+    .filter(Boolean)
+    .filter((entry, index, entries) => entries.indexOf(entry) === index)
+    .join(',')
+
+const normalizeGeoValues = (values: RelaySecurityFormValues) => ({
+  ...values,
+  GeoBlockedCountries: normalizeCountryCodeInput(values.GeoBlockedCountries),
+  GeoAllowedCountries: normalizeCountryCodeInput(values.GeoAllowedCountries),
+  GeoIPSourceURL: values.GeoIPSourceURL.trim(),
+})
+
 export function RelaySecuritySection({
   defaultValues,
 }: RelaySecuritySectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+  const geoIPUpdate = useMutation({
+    mutationFn: startGeoIPUpdateTask,
+    onSuccess: (data) => {
+      if (data.success) {
+        toast.success(t('GeoIP update task queued'))
+        return
+      }
+      toast.error(data.message || t('Failed to start GeoIP update'))
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || t('Failed to start GeoIP update'))
+    },
+  })
 
   const form = useForm({
     resolver: zodResolver(relaySecuritySchema),
@@ -213,10 +278,25 @@ export function RelaySecuritySection({
   useResetForm(form, defaultValues)
 
   const onSubmit = async (data: RelaySecurityFormValues) => {
-    const updates = Object.entries(data).filter(
-      ([key, value]) =>
-        value !== defaultValues[key as keyof RelaySecurityFormValues]
-    )
+    const normalizedData = normalizeGeoValues(data)
+    const normalizedDefaults = normalizeGeoValues(defaultValues)
+    const updates = Object.entries(normalizedData)
+      .filter(
+        ([key, value]) =>
+          value !== normalizedDefaults[key as keyof RelaySecurityFormValues]
+      )
+      .sort(([left], [right]) => {
+        const leftIndex = geoOptionSaveOrder.indexOf(
+          left as (typeof geoOptionSaveOrder)[number]
+        )
+        const rightIndex = geoOptionSaveOrder.indexOf(
+          right as (typeof geoOptionSaveOrder)[number]
+        )
+        if (leftIndex === -1 && rightIndex === -1) return 0
+        if (leftIndex === -1) return -1
+        if (rightIndex === -1) return 1
+        return leftIndex - rightIndex
+      })
 
     for (const [key, value] of updates) {
       await updateOption.mutateAsync({ key, value })
@@ -254,6 +334,55 @@ export function RelaySecuritySection({
               </SettingsSwitchItem>
             )}
           />
+
+          <FormField
+            control={form.control}
+            name='RelayDownstreamEnabled'
+            render={({ field }) => (
+              <SettingsSwitchItem>
+                <SettingsSwitchContent>
+                  <FormLabel>{t('Enable relay downstream calls')}</FormLabel>
+                  <FormDescription>
+                    {t(
+                      'Allow relay requests to dispatch to upstream providers. Disable this to pause provider traffic before billing starts.'
+                    )}
+                  </FormDescription>
+                </SettingsSwitchContent>
+                <FormControl>
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </FormControl>
+              </SettingsSwitchItem>
+            )}
+          />
+
+          <div className='grid gap-4 md:grid-cols-2'>
+            <FormField
+              control={form.control}
+              name='RelayGlobalConcurrentRequests'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Global relay concurrency')}</FormLabel>
+                  <FormDescription>
+                    {t(
+                      'Maximum concurrent relay requests across the whole system. Use 0 to disable.'
+                    )}
+                  </FormDescription>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min='0'
+                      max='1000000'
+                      {...safeNumberFieldProps(field)}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
 
           <div className='grid gap-4'>
             <div className='space-y-1'>
@@ -666,6 +795,254 @@ export function RelaySecuritySection({
               </SettingsSwitchItem>
             )}
           />
+
+          <div className='grid gap-4'>
+            <div className='space-y-1'>
+              <h3 className='text-sm font-semibold'>
+                {t('GeoIP access control')}
+              </h3>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Block or allow visitors by country before requests reach API and web routes.'
+                )}
+              </p>
+            </div>
+
+            <FormField
+              control={form.control}
+              name='GeoFilterEnabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Enable GeoIP access control')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'GeoIP country ranges are stored in the database and cached in Redis when available. Private and local IP addresses are skipped.'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+
+            <div className='grid gap-4 md:grid-cols-2'>
+              <FormField
+                control={form.control}
+                name='GeoFilterMode'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('GeoIP filter mode')}</FormLabel>
+                    <Select
+                      items={[
+                        {
+                          value: 'blacklist',
+                          label: t('Blacklist mode'),
+                        },
+                        {
+                          value: 'whitelist',
+                          label: t('Whitelist mode'),
+                        },
+                      ]}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value='blacklist'>
+                            {t('Blacklist mode')}
+                          </SelectItem>
+                          <SelectItem value='whitelist'>
+                            {t('Whitelist mode')}
+                          </SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {t(
+                        'Blacklist blocks listed countries; whitelist only allows listed countries.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <FormField
+              control={form.control}
+              name='GeoIPAutoUpdateEnabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Enable GeoIP automatic updates')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Import GeoIP country ranges into the database on a schedule and keep lookup results in Redis cache when available.'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+
+            <div className='border-border/60 grid gap-4 rounded-lg border p-4'>
+              <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
+                <div className='space-y-1'>
+                  <h4 className='text-sm font-semibold'>
+                    {t('GeoIP database import')}
+                  </h4>
+                  <p className='text-muted-foreground text-xs'>
+                    {t(
+                      'Keep GeoIP country data current from a CSV or gzip-compressed CSV source at runtime.'
+                    )}
+                  </p>
+                </div>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  disabled={geoIPUpdate.isPending}
+                  onClick={() => geoIPUpdate.mutate()}
+                >
+                  <RefreshCw
+                    className={
+                      geoIPUpdate.isPending
+                        ? 'mr-2 size-4 animate-spin'
+                        : 'mr-2 size-4'
+                    }
+                  />
+                  {t('Manual update now')}
+                </Button>
+              </div>
+
+              <div className='grid gap-4 md:grid-cols-2'>
+                <FormField
+                  control={form.control}
+                  name='GeoIPSourceURL'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('GeoIP source URL')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder='https://example.com/geoip-country.csv'
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'CSV or gzip CSV source with network and country_code columns. Data is imported into the database.'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name='GeoIPUpdateIntervalHours'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t('GeoIP update interval (hours)')}
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min='1'
+                          max='8760'
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t('Automatic update cadence. Default is 168 hours.')}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name='GeoIPCacheTTLSeconds'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('GeoIP cache TTL (seconds)')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min='1'
+                          max='86400'
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'Redis and in-memory lookup cache lifetime. Default is 300 seconds.'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </div>
+
+            <div className='grid gap-4 md:grid-cols-2'>
+              <FormField
+                control={form.control}
+                name='GeoBlockedCountries'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Blocked countries')}</FormLabel>
+                    <FormControl>
+                      <Textarea rows={3} placeholder={t('CN, RU')} {...field} />
+                    </FormControl>
+                    <FormDescription>
+                      {t('Comma or line separated ISO country codes.')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='GeoAllowedCountries'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Allowed countries')}</FormLabel>
+                    <FormControl>
+                      <Textarea rows={3} placeholder={t('US, JP')} {...field} />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Used only in whitelist mode. Leave empty to block all countries.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          </div>
         </SettingsForm>
       </Form>
     </SettingsSection>

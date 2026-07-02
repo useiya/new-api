@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import type { Table } from '@tanstack/react-table'
+import { type Table } from '@tanstack/react-table'
 import { useMediaQuery } from '@/hooks'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -44,11 +44,8 @@ interface LogsFilterToolbarProps<TData> {
   mobileFilters?: ReactNode
   mobileFilterCount?: number
   stats?: ReactNode
-<<<<<<< HEAD
   secondaryActions?: ReactNode
-=======
-  actionStart?: ReactNode
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+  inlineActions?: boolean
   hasActiveFilters: boolean
   hasAdvancedActiveFilters?: boolean
   advancedFilterCount?: number
@@ -137,33 +134,49 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
     setMobileFiltersOpen(false)
   }
 
-  const advancedToggle = hasAdvancedFilters ? (
-    <Button
-      type='button'
-      variant='ghost'
-      onClick={() => setAdvancedOpen((open) => !open)}
-      aria-expanded={advancedOpen}
-      className={cn(
-        'text-muted-foreground hover:text-foreground gap-1 px-2',
-        props.hasAdvancedActiveFilters &&
-          !advancedOpen &&
-          'text-primary hover:text-primary'
+  const actionControls = (
+    <>
+      {props.secondaryActions}
+      {hasAdvancedFilters && (
+        <Button
+          type='button'
+          variant='ghost'
+          onClick={() => setAdvancedOpen((open) => !open)}
+          aria-expanded={advancedOpen}
+          className={cn(
+            'text-muted-foreground hover:text-foreground gap-1 px-2',
+            props.hasAdvancedActiveFilters &&
+              !advancedOpen &&
+              'text-primary hover:text-primary'
+          )}
+        >
+          {advancedOpen ? t('Collapse') : t('Expand')}
+          {activeAdvancedCount > 0 && (
+            <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
+              {activeAdvancedCount}
+            </Badge>
+          )}
+          <ChevronDown
+            className={cn(
+              'size-3.5 transition-transform duration-200',
+              advancedOpen && 'rotate-180'
+            )}
+          />
+        </Button>
       )}
-    >
-      {advancedOpen ? t('Collapse') : t('Expand')}
-      {activeAdvancedCount > 0 && (
-        <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
-          {activeAdvancedCount}
-        </Badge>
-      )}
-      <ChevronDown
-        className={cn(
-          'size-3.5 transition-transform duration-200',
-          advancedOpen && 'rotate-180'
-        )}
-      />
-    </Button>
-  ) : null
+
+      <Button
+        type='button'
+        variant='outline'
+        onClick={props.onReset}
+        disabled={!props.hasActiveFilters}
+      >
+        {t('Reset')}
+      </Button>
+      <SearchButton loading={props.searchLoading} onClick={props.onSearch} />
+      <DataTableViewOptions table={props.table} />
+    </>
+  )
 
   if (isMobile && props.mobilePinnedFilters != null) {
     return (
@@ -176,7 +189,6 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
           <div className='mt-2 flex flex-col gap-2'>
             {props.stats}
             <div className='flex items-center justify-end gap-1.5'>
-              {props.actionStart}
               <DrawerTrigger asChild>
                 <Button
                   type='button'
@@ -240,6 +252,28 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
     )
   }
 
+  if (props.inlineActions) {
+    return (
+      <div
+        className={cn(
+          'bg-card/50 rounded-lg border p-2.5 sm:p-3',
+          props.className
+        )}
+      >
+        <div className='flex flex-col gap-2 md:flex-row md:items-center'>
+          <div className='grid min-w-0 flex-1 grid-cols-1 gap-2 md:grid-cols-[minmax(18rem,1fr)_minmax(12rem,24rem)]'>
+            {props.primaryFilters}
+            {advancedOpen && props.advancedFilters}
+          </div>
+
+          <div className='flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
+            {actionControls}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       className={cn(
@@ -247,69 +281,15 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
         props.className
       )}
     >
-      <div className='flex flex-wrap items-start gap-2'>
-        <div className='grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]'>
-          {props.primaryFilters}
-        </div>
-        {advancedToggle && (
-          <div className='flex shrink-0 items-center justify-end'>
-            {advancedToggle}
-          </div>
-        )}
+      <div className='grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]'>
+        {props.primaryFilters}
+        {advancedOpen && props.advancedFilters}
       </div>
-
-      {advancedOpen && props.advancedFilters && (
-        <div className='mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]'>
-          {props.advancedFilters}
-        </div>
-      )}
 
       <div className='mt-2 flex flex-wrap items-center gap-2'>
         {props.stats}
         <div className='ms-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
-<<<<<<< HEAD
-          {props.secondaryActions}
-          {hasAdvancedFilters && (
-            <Button
-              type='button'
-              variant='ghost'
-              onClick={() => setAdvancedOpen((open) => !open)}
-              aria-expanded={advancedOpen}
-              className={cn(
-                'text-muted-foreground hover:text-foreground gap-1 px-2',
-                props.hasAdvancedActiveFilters &&
-                  !advancedOpen &&
-                  'text-primary hover:text-primary'
-              )}
-            >
-              {advancedOpen ? t('Collapse') : t('Expand')}
-              {activeAdvancedCount > 0 && (
-                <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
-                  {activeAdvancedCount}
-                </Badge>
-              )}
-              <ChevronDown
-                className={cn(
-                  'size-3.5 transition-transform duration-200',
-                  advancedOpen && 'rotate-180'
-                )}
-              />
-            </Button>
-          )}
-
-=======
-          {props.actionStart}
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
-          <Button
-            type='button'
-            variant='outline'
-            onClick={props.onReset}
-            disabled={!props.hasActiveFilters}
-          >
-            {t('Reset')}
-          </Button>
-          <SearchButton loading={props.searchLoading} onClick={props.onSearch} />
-          <DataTableViewOptions table={props.table} />
+          {actionControls}
         </div>
       </div>
     </div>

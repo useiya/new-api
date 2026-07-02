@@ -12,10 +12,10 @@ import (
 )
 
 type RetryParam struct {
-<<<<<<< HEAD
 	Ctx                *gin.Context
 	TokenGroup         string
 	ModelName          string
+	RequestPath        string
 	Retry              *int
 	MaxChannelAttempts int
 	ChannelAttempts    int
@@ -23,10 +23,15 @@ type RetryParam struct {
 }
 
 func NewRetryParam(ctx *gin.Context, tokenGroup string, modelName string) *RetryParam {
+	requestPath := ""
+	if ctx != nil && ctx.Request != nil && ctx.Request.URL != nil {
+		requestPath = ctx.Request.URL.Path
+	}
 	return &RetryParam{
 		Ctx:                ctx,
 		TokenGroup:         tokenGroup,
 		ModelName:          modelName,
+		RequestPath:        requestPath,
 		Retry:              common.GetPointer(0),
 		MaxChannelAttempts: ResolveMaxChannelAttempts(ctx),
 	}
@@ -96,14 +101,6 @@ func (p *RetryParam) RemainingChannelAttempts() int {
 		return 0
 	}
 	return remaining
-=======
-	Ctx          *gin.Context
-	TokenGroup   string
-	ModelName    string
-	RequestPath  string
-	Retry        *int
-	resetNextTry bool
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 }
 
 func (p *RetryParam) GetRetry() int {

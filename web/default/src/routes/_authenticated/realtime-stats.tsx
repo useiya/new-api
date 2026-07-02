@@ -41,9 +41,7 @@ function RealtimeStatsPage() {
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>
-        {t('Realtime Stats')}
-      </SectionPageLayout.Title>
+      <SectionPageLayout.Title>{t('Realtime Stats')}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
         <RealtimeStatsDashboard />
       </SectionPageLayout.Content>

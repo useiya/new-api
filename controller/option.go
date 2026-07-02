@@ -3,11 +3,14 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/console_setting"
@@ -40,6 +43,117 @@ func isPositiveOptionValue(value string) bool {
 	}
 	floatValue, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 	return err == nil && floatValue > 0
+}
+
+func isGeoOptionKey(key string) bool {
+	switch key {
+	case "GeoFilterEnabled", "GeoFilterMode", "GeoBlockedCountries", "GeoAllowedCountries", "GeoIPSourceURL",
+		"GeoIPAutoUpdateEnabled", "GeoIPUpdateIntervalHours", "GeoIPCacheTTLSeconds":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeHTTPURL(value string, allowEmpty bool) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		if allowEmpty {
+			return "", nil
+		}
+		return "", fmt.Errorf("URL is empty")
+	}
+	parsed, err := neturl.Parse(trimmed)
+	if err != nil {
+		return "", err
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("URL must use http or https")
+	}
+	if parsed.Host == "" {
+		return "", fmt.Errorf("URL host is empty")
+	}
+	return trimmed, nil
+}
+
+func normalizeCountryCodes(value string) (string, error) {
+	parts := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	})
+	codes := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		code := strings.ToUpper(strings.TrimSpace(part))
+		if code == "" {
+			continue
+		}
+		if len(code) != 2 {
+			return "", fmt.Errorf("invalid country code %q: use ISO 3166-1 alpha-2 codes such as CN or US", code)
+		}
+		for _, r := range code {
+			if !unicode.IsLetter(r) || r > unicode.MaxASCII {
+				return "", fmt.Errorf("invalid country code %q: use ISO 3166-1 alpha-2 codes such as CN or US", code)
+			}
+		}
+		if _, ok := seen[code]; ok {
+			continue
+		}
+		seen[code] = struct{}{}
+		codes = append(codes, code)
+	}
+	return strings.Join(codes, ","), nil
+}
+
+func normalizeGeoOptionValue(key string, value string) (string, error) {
+	switch key {
+	case "GeoFilterEnabled":
+		boolValue, err := strconv.ParseBool(strings.TrimSpace(value))
+		if err != nil {
+			return "", fmt.Errorf("invalid GeoIP filter enabled value")
+		}
+		return strconv.FormatBool(boolValue), nil
+	case "GeoFilterMode":
+		mode := strings.ToLower(strings.TrimSpace(value))
+		if mode != "blacklist" && mode != "whitelist" {
+			return "", fmt.Errorf("invalid GeoIP filter mode: use blacklist or whitelist")
+		}
+		return mode, nil
+	case "GeoBlockedCountries", "GeoAllowedCountries":
+		return normalizeCountryCodes(value)
+	case "GeoIPSourceURL":
+		return normalizeHTTPURL(value, true)
+	case "GeoIPAutoUpdateEnabled":
+		boolValue, err := strconv.ParseBool(strings.TrimSpace(value))
+		if err != nil {
+			return "", fmt.Errorf("invalid GeoIP auto update enabled value")
+		}
+		return strconv.FormatBool(boolValue), nil
+	case "GeoIPUpdateIntervalHours":
+		hours, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return "", fmt.Errorf("invalid GeoIP update interval")
+		}
+		if hours < 1 || hours > 8760 {
+			return "", fmt.Errorf("GeoIP update interval must be between 1 and 8760 hours")
+		}
+		return strconv.Itoa(hours), nil
+	case "GeoIPCacheTTLSeconds":
+		seconds, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return "", fmt.Errorf("invalid GeoIP cache TTL")
+		}
+		if seconds < 1 || seconds > 86400 {
+			return "", fmt.Errorf("GeoIP cache TTL must be between 1 and 86400 seconds")
+		}
+		return strconv.Itoa(seconds), nil
+	default:
+		return value, nil
+	}
+}
+
+func applyGeoFilterRuntime() error {
+	middleware.ClearGeoCache()
+	return nil
 }
 
 func collectModelNamesFromOptionValue(raw string, modelNames map[string]struct{}) {
@@ -136,6 +250,14 @@ func UpdateOption(c *gin.Context) {
 		option.Value = common.Interface2String(option.Value.(int))
 	default:
 		option.Value = fmt.Sprintf("%v", option.Value)
+	}
+	if isGeoOptionKey(option.Key) {
+		normalized, err := normalizeGeoOptionValue(option.Key, option.Value.(string))
+		if err != nil {
+			common.ApiErrorMsg(c, "GeoIP 设置无效: "+err.Error())
+			return
+		}
+		option.Value = normalized
 	}
 	switch option.Key {
 	case "QuotaForInviter", "QuotaForInvitee":
@@ -345,6 +467,12 @@ func UpdateOption(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if isGeoOptionKey(option.Key) {
+		if err := applyGeoFilterRuntime(); err != nil {
+			common.ApiErrorMsg(c, "GeoIP 设置已保存，但运行时加载失败: "+err.Error())
+			return
+		}
 	}
 	// 出于安全考虑只记录被修改的配置项名称，不记录配置值（可能含密钥等敏感信息）。
 	recordManageAudit(c, "option.update", map[string]interface{}{

@@ -712,10 +712,12 @@ export function PaymentSettingsSection({
     }
 
     for (const update of updates) {
-      await updateOption.mutateAsync(update)
+      const result = await updateOption.mutateAsync({ ...update, silent: true })
+      if (!result.success) return
     }
 
     if (!hasWaffoPancakeChanges) {
+      toast.success(t('Setting updated successfully'))
       return
     }
 

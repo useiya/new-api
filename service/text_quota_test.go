@@ -68,6 +68,43 @@ func TestCalculateTextQuotaSummaryUnifiedForClaudeSemantic(t *testing.T) {
 	require.Equal(t, 1488, chatSummary.Quota)
 }
 
+func TestEstimateFallbackQuotaPrefersTieredSnapshot(t *testing.T) {
+	relayInfo := &relaycommon.RelayInfo{
+		FinalPreConsumedQuota: 200,
+		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
+			EstimatedQuotaAfterGroup: 1234,
+		},
+	}
+
+	require.Equal(t, 1234, EstimateFallbackQuota(relayInfo))
+}
+
+func TestEstimateFallbackQuotaUsesPreConsumedQuota(t *testing.T) {
+	relayInfo := &relaycommon.RelayInfo{FinalPreConsumedQuota: 789}
+
+	require.Equal(t, 789, EstimateFallbackQuota(relayInfo))
+}
+
+func TestEstimateFallbackQuotaUsesEstimatedPromptTokens(t *testing.T) {
+	relayInfo := &relaycommon.RelayInfo{
+		PriceData: types.PriceData{
+			ModelRatio: 2,
+			GroupRatioInfo: types.GroupRatioInfo{
+				GroupRatio: 1.5,
+			},
+		},
+	}
+	relayInfo.SetEstimatePromptTokens(100)
+
+	require.Equal(t, 300, EstimateFallbackQuota(relayInfo))
+}
+
+func TestEstimateFallbackQuotaUsesMinimumForDispatchedRequest(t *testing.T) {
+	relayInfo := &relaycommon.RelayInfo{UpstreamDispatched: true}
+
+	require.Equal(t, 1, EstimateFallbackQuota(relayInfo))
+}
+
 func TestCalculateTextQuotaSummaryUsesSplitClaudeCacheCreationRatios(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

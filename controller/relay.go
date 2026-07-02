@@ -65,6 +65,23 @@ func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewA
 	return err
 }
 
+func shouldFallbackBillRelayError(err *types.NewAPIError, info *relaycommon.RelayInfo) bool {
+	if err == nil || info == nil || info.Billing == nil || !info.UpstreamDispatched {
+		return false
+	}
+	if info.BillingAmbiguous || info.ReceivedResponseCount > 0 {
+		return true
+	}
+	switch err.GetErrorCode() {
+	case types.ErrorCodeDoRequestFailed, types.ErrorCodeReadResponseBodyFailed, types.ErrorCodeBadResponse, types.ErrorCodeEmptyResponse:
+		return true
+	}
+	return err.StatusCode == http.StatusBadGateway ||
+		err.StatusCode == http.StatusServiceUnavailable ||
+		err.StatusCode == http.StatusGatewayTimeout ||
+		err.StatusCode == 524
+}
+
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	requestId := c.GetString(common.RequestIdKey)
@@ -171,24 +188,18 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// Only return quota if downstream failed and quota was actually pre-consumed
 		if newAPIError != nil {
 			newAPIError = service.NormalizeViolationFeeError(newAPIError)
-			if relayInfo.Billing != nil {
+			if shouldFallbackBillRelayError(newAPIError, relayInfo) {
+				if err := service.SettleBillingWithFallback(c, relayInfo, string(newAPIError.GetErrorCode())); err != nil {
+					logger.LogError(c, "error settling fallback billing: "+err.Error())
+				}
+			} else if relayInfo.Billing != nil {
 				relayInfo.Billing.Refund(c)
 			}
 			service.ChargeViolationFeeIfNeeded(c, relayInfo, newAPIError)
 		}
 	}()
 
-<<<<<<< HEAD
 	retryParam := service.NewRetryParam(c, relayInfo.TokenGroup, relayInfo.OriginModelName)
-=======
-	retryParam := &service.RetryParam{
-		Ctx:         c,
-		TokenGroup:  relayInfo.TokenGroup,
-		ModelName:   relayInfo.OriginModelName,
-		RequestPath: c.Request.URL.Path,
-		Retry:       common.GetPointer(0),
-	}
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
@@ -230,6 +241,18 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 			c.Request.Body = io.NopCloser(bodyStorage)
 
+			releaseChannelConcurrent, channelLimitErr := acquireChannelConcurrentSlot(c, channel)
+			if channelLimitErr != nil {
+				newAPIError = channelLimitErr
+				relayInfo.LastError = newAPIError
+				remainingRetries := retryParam.RemainingChannelAttempts()
+				if !shouldRetry(c, newAPIError, remainingRetries) {
+					stopRetry = true
+					break
+				}
+				break
+			}
+
 			switch relayFormat {
 			case types.RelayFormatOpenAIRealtime:
 				newAPIError = relay.WssHelper(c, relayInfo)
@@ -239,6 +262,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				newAPIError = geminiRelayHandler(c, relayInfo)
 			default:
 				newAPIError = relayHandler(c, relayInfo)
+			}
+			if releaseChannelConcurrent != nil {
+				releaseChannelConcurrent()
 			}
 
 			if newAPIError == nil {
@@ -289,6 +315,30 @@ func addUsedChannel(c *gin.Context, channelId int) {
 	c.Set("use_channel", useChannel)
 }
 
+func acquireChannelConcurrentSlot(c *gin.Context, channel *model.Channel) (func(), *types.NewAPIError) {
+	current, limit, release, err := middleware.AcquireChannelConcurrentSlot(channel)
+	if err != nil {
+		channelID := 0
+		if channel != nil {
+			channelID = channel.Id
+		}
+		common.SysError(fmt.Sprintf("failed to acquire channel concurrent slot for channel %d: %s", channelID, err.Error()))
+		return nil, nil
+	}
+	if release == nil {
+		if limit > 0 {
+			return nil, middleware.ChannelConcurrentLimitError(channel, current, limit)
+		}
+		return nil, nil
+	}
+	channelID := channel.Id
+	return func() {
+		if releaseErr := release(); releaseErr != nil {
+			common.SysError(fmt.Sprintf("failed to release channel concurrent slot for channel %d: %s", channelID, releaseErr.Error()))
+		}
+	}, nil
+}
+
 func fastTokenCountMetaForPricing(request dto.Request) *types.TokenCountMeta {
 	if request == nil {
 		return &types.TokenCountMeta{}
@@ -325,11 +375,17 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 		if !autoBan {
 			autoBanInt = 0
 		}
+		maxConcurrent := common.GetContextKeyInt(c, constant.ContextKeyChannelMaxConcurrent)
+		var maxConcurrentPtr *int
+		if maxConcurrent > 0 {
+			maxConcurrentPtr = &maxConcurrent
+		}
 		return &model.Channel{
-			Id:      c.GetInt("channel_id"),
-			Type:    c.GetInt("channel_type"),
-			Name:    c.GetString("channel_name"),
-			AutoBan: &autoBanInt,
+			Id:                    c.GetInt("channel_id"),
+			Type:                  c.GetInt("channel_type"),
+			Name:                  c.GetString("channel_name"),
+			AutoBan:               &autoBanInt,
+			MaxConcurrentRequests: maxConcurrentPtr,
 		}, nil
 	}
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
@@ -535,17 +591,7 @@ func RelayTask(c *gin.Context) {
 		}
 	}()
 
-<<<<<<< HEAD
 	retryParam := service.NewRetryParam(c, relayInfo.TokenGroup, relayInfo.OriginModelName)
-=======
-	retryParam := &service.RetryParam{
-		Ctx:         c,
-		TokenGroup:  relayInfo.TokenGroup,
-		ModelName:   relayInfo.OriginModelName,
-		RequestPath: c.Request.URL.Path,
-		Retry:       common.GetPointer(0),
-	}
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 
 	stopRetry := false
 	for retryParam.CanTryChannel() && !stopRetry {
@@ -596,7 +642,21 @@ func RelayTask(c *gin.Context) {
 			}
 			c.Request.Body = io.NopCloser(bodyStorage)
 
+			releaseChannelConcurrent, channelLimitErr := acquireChannelConcurrentSlot(c, channel)
+			if channelLimitErr != nil {
+				taskErr = service.TaskErrorWrapperLocal(channelLimitErr.Err, string(channelLimitErr.GetErrorCode()), channelLimitErr.StatusCode)
+				remainingRetries := retryParam.RemainingChannelAttempts()
+				if !shouldRetryTaskRelay(c, channel.Id, taskErr, remainingRetries) {
+					stopRetry = true
+					break
+				}
+				break
+			}
+
 			result, taskErr = relay.RelayTaskSubmit(c, relayInfo)
+			if releaseChannelConcurrent != nil {
+				releaseChannelConcurrent()
+			}
 			if taskErr == nil {
 				stopRetry = true
 				break
@@ -633,7 +693,6 @@ func RelayTask(c *gin.Context) {
 	// 创建成功后再向客户端返回成功，避免出现“已扣费/已返回 task id，但本地
 	// 没有可轮询任务记录”的不可恢复状态。
 	if taskErr == nil {
-<<<<<<< HEAD
 		if result == nil {
 			taskErr = service.TaskErrorWrapperLocal(errors.New("empty task submit result"), "empty_task_submit_result", http.StatusInternalServerError)
 		} else {
@@ -642,6 +701,7 @@ func RelayTask(c *gin.Context) {
 			task.PrivateData.BillingSource = relayInfo.BillingSource
 			task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 			task.PrivateData.TokenId = relayInfo.TokenId
+			task.PrivateData.NodeName = common.NodeName
 			task.PrivateData.BillingContext = &model.TaskBillingContext{
 				ModelPrice:      relayInfo.PriceData.ModelPrice,
 				GroupRatio:      relayInfo.PriceData.GroupRatioInfo.GroupRatio,
@@ -665,32 +725,6 @@ func RelayTask(c *gin.Context) {
 					common.SysError("write task submit response error: " + writeErr.Error())
 				}
 			}
-=======
-		if settleErr := service.SettleBilling(c, relayInfo, result.Quota); settleErr != nil {
-			common.SysError("settle task billing error: " + settleErr.Error())
-		}
-		service.LogTaskConsumption(c, relayInfo)
-
-		task := model.InitTask(result.Platform, relayInfo)
-		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
-		task.PrivateData.BillingSource = relayInfo.BillingSource
-		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
-		task.PrivateData.TokenId = relayInfo.TokenId
-		task.PrivateData.NodeName = common.NodeName
-		task.PrivateData.BillingContext = &model.TaskBillingContext{
-			ModelPrice:      relayInfo.PriceData.ModelPrice,
-			GroupRatio:      relayInfo.PriceData.GroupRatioInfo.GroupRatio,
-			ModelRatio:      relayInfo.PriceData.ModelRatio,
-			OtherRatios:     relayInfo.PriceData.OtherRatios,
-			OriginModelName: relayInfo.OriginModelName,
-			PerCallBilling:  common.StringsContains(constant.TaskPricePatches, relayInfo.OriginModelName) || relayInfo.PriceData.UsePrice,
-		}
-		task.Quota = result.Quota
-		task.Data = result.TaskData
-		task.Action = relayInfo.Action
-		if insertErr := task.Insert(); insertErr != nil {
-			common.SysError("insert task error: " + insertErr.Error())
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 		}
 	}
 

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useStatus } from '@/hooks/use-status'
+
 import { SettingsPage } from '../components/settings-page'
 import type { OperationsSettings } from '../types'
 import {
@@ -26,7 +27,6 @@ import {
 } from './section-registry.tsx'
 
 const defaultOperationsSettings: OperationsSettings = {
-<<<<<<< HEAD
   RetryTimes: 0,
   MaxChannelAttempts: 3,
   UserMaxConcurrentRequests: 0,
@@ -47,6 +47,8 @@ const defaultOperationsSettings: OperationsSettings = {
   RelayRealtimeRateLimitDuration: 60,
   RelayTaskRateLimitNum: 10,
   RelayTaskRateLimitDuration: 60,
+  RelayGlobalConcurrentRequests: 0,
+  RelayDownstreamEnabled: true,
   RelayRequestBodyLimitEnabled: true,
   RelayModelsBodyLimitMB: 1,
   RelayTextBodyLimitMB: 8,
@@ -67,12 +69,27 @@ const defaultOperationsSettings: OperationsSettings = {
   AttackModeCompressedMaxRatio: 20,
   AttackModeResponseBodyLimitMB: 0,
   AttackModeDisableModels: false,
-=======
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+  GeoFilterEnabled: false,
+  GeoFilterMode: 'blacklist',
+  GeoBlockedCountries: '',
+  GeoAllowedCountries: '',
+  GeoIPSourceURL: '',
+  GeoIPAutoUpdateEnabled: false,
+  GeoIPUpdateIntervalHours: 168,
+  GeoIPCacheTTLSeconds: 300,
   DefaultCollapseSidebar: false,
   DemoSiteEnabled: false,
   SelfUseModeEnabled: false,
+  ChannelDisableThreshold: '',
   QuotaRemindThreshold: '',
+  AutomaticDisableChannelEnabled: false,
+  AutomaticEnableChannelEnabled: false,
+  AutomaticDisableKeywords: '',
+  AutomaticDisableStatusCodes: '401',
+  AutomaticRetryStatusCodes:
+    '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
+  'monitor_setting.auto_test_channel_enabled': false,
+  'monitor_setting.auto_test_channel_minutes': 10,
   SMTPServer: '',
   SMTPPort: '',
   SMTPAccount: '',

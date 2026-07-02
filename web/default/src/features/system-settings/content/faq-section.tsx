@@ -124,6 +124,7 @@ export function FAQSection({ enabled, data }: FAQSectionProps) {
       await updateOption.mutateAsync({
         key: 'console_setting.faq_enabled',
         value: checked,
+        silent: true,
       })
       setIsEnabled(checked)
       toast.success(t('Setting saved'))
@@ -208,6 +209,7 @@ export function FAQSection({ enabled, data }: FAQSectionProps) {
       await updateOption.mutateAsync({
         key: 'console_setting.faq',
         value: JSON.stringify(faqList),
+        silent: true,
       })
       setHasChanges(false)
       toast.success(t('FAQ saved successfully'))

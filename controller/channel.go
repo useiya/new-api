@@ -919,6 +919,7 @@ func UpdateChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	c.Set(gin.BodyBytesKey, rawBody)
 	if err := common.Unmarshal(rawBody, &channel); err != nil {
 		common.ApiError(c, err)
 		return
@@ -1046,10 +1047,18 @@ func UpdateChannel(c *gin.Context) {
 			// 覆盖模式：直接使用新密钥（默认行为，不需要特殊处理）
 		}
 	}
+	requestMaxConcurrentRequests := channel.MaxConcurrentRequests
 	err = channel.Update()
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if channelUpdateFieldExists(c, "max_concurrent_requests") {
+		if err := model.UpdateChannelMaxConcurrentRequests(channel.Id, requestMaxConcurrentRequests); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		channel.MaxConcurrentRequests = normalizeChannelMaxConcurrentRequests(requestMaxConcurrentRequests)
 	}
 	model.InitChannelCache()
 	service.ResetProxyClientCache()
@@ -1069,6 +1078,9 @@ func UpdateChannel(c *gin.Context) {
 	}
 	if channel.Key != "" && channel.Key != originChannel.Key {
 		changedFields = append(changedFields, "key")
+	}
+	if channelUpdateFieldExists(c, "max_concurrent_requests") && !equalIntPtr(requestMaxConcurrentRequests, originChannel.MaxConcurrentRequests) {
+		changedFields = append(changedFields, "max_concurrent_requests")
 	}
 	recordManageAudit(c, "channel.update", map[string]interface{}{
 		"id":             channel.Id,
@@ -1154,6 +1166,41 @@ func equalStringPtr(a, b *string) bool {
 		return false
 	}
 	return *a == *b
+}
+
+// equalIntPtr 比较两个 *int 是否相等（均为 nil 视为相等）。
+func equalIntPtr(a, b *int) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func normalizeChannelMaxConcurrentRequests(limit *int) *int {
+	if limit == nil || *limit <= 0 {
+		return nil
+	}
+	return limit
+}
+
+func channelUpdateFieldExists(c *gin.Context, field string) bool {
+	bodyValue, exists := c.Get(gin.BodyBytesKey)
+	if !exists {
+		return false
+	}
+	body, ok := bodyValue.([]byte)
+	if !ok || len(body) == 0 {
+		return false
+	}
+	var raw map[string]json.RawMessage
+	if err := common.Unmarshal(body, &raw); err != nil {
+		return false
+	}
+	_, ok = raw[field]
+	return ok
 }
 
 func FetchModels(c *gin.Context) {

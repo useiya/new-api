@@ -1,13 +1,141 @@
 package service
 
 import (
-<<<<<<< HEAD
+	"bytes"
 	"context"
+	"io"
+	"net/http"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/bytedance/gopkg/util/gopool"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type taskPollingFetchAdaptor struct {
+	mu           sync.Mutex
+	taskIDs      []string
+	fetched      chan string
+	blockTaskID  string
+	blockStarted chan struct{}
+	releaseBlock chan struct{}
+	blockOnce    sync.Once
+}
+
+func (a *taskPollingFetchAdaptor) Init(_ *relaycommon.RelayInfo) {}
+
+func (a *taskPollingFetchAdaptor) FetchTask(_ string, _ string, body map[string]any, _ string) (*http.Response, error) {
+	taskID, _ := body["task_id"].(string)
+	if taskID == a.blockTaskID && a.releaseBlock != nil {
+		a.blockOnce.Do(func() {
+			if a.blockStarted != nil {
+				close(a.blockStarted)
+			}
+		})
+		<-a.releaseBlock
+	}
+
+	a.mu.Lock()
+	a.taskIDs = append(a.taskIDs, taskID)
+	a.mu.Unlock()
+	if a.fetched != nil {
+		select {
+		case a.fetched <- taskID:
+		default:
+		}
+	}
+
+	response := dto.TaskResponse[model.Task]{
+		Code: dto.TaskSuccessCode,
+		Data: model.Task{
+			TaskID:   taskID,
+			Status:   model.TaskStatusInProgress,
+			Progress: "30%",
+		},
+	}
+	responseBody, err := common.Marshal(response)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(bytes.NewReader(responseBody)),
+	}, nil
+}
+
+func (a *taskPollingFetchAdaptor) ParseTaskResult([]byte) (*relaycommon.TaskInfo, error) {
+	return &relaycommon.TaskInfo{Status: model.TaskStatusInProgress}, nil
+}
+
+func (a *taskPollingFetchAdaptor) AdjustBillingOnComplete(_ *model.Task, _ *relaycommon.TaskInfo) int {
+	return 0
+}
+
+func (a *taskPollingFetchAdaptor) fetchCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.taskIDs)
+}
+
+func (a *taskPollingFetchAdaptor) fetchedTaskIDs() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.taskIDs...)
+}
+
+func setTaskPollingTiming(t *testing.T, workers int, itemInterval int) {
+	t.Helper()
+	previousWorkers := constant.TaskConcurrentWorkers
+	previousItemInterval := constant.TaskItemInterval
+	constant.TaskConcurrentWorkers = workers
+	constant.TaskItemInterval = itemInterval
+	t.Cleanup(func() {
+		constant.TaskConcurrentWorkers = previousWorkers
+		constant.TaskItemInterval = previousItemInterval
+	})
+}
+
+func seedTaskPollingChannel(t *testing.T, id int, disableSleep bool) {
+	t.Helper()
+	ch := &model.Channel{
+		Id:     id,
+		Type:   constant.ChannelTypeKling,
+		Name:   "polling_channel",
+		Key:    "sk-test",
+		Status: common.ChannelStatusEnabled,
+	}
+	if disableSleep {
+		ch.SetOtherSettings(dto.ChannelOtherSettings{DisableTaskPollingSleep: true})
+	}
+	require.NoError(t, model.DB.Create(ch).Error)
+}
+
+func seedPollingTask(t *testing.T, channelID int, publicID string, upstreamID string) *model.Task {
+	t.Helper()
+	task := &model.Task{
+		TaskID:    publicID,
+		Platform:  constant.TaskPlatform("kling"),
+		UserId:    1,
+		ChannelId: channelID,
+		Action:    constant.TaskActionGenerate,
+		Status:    model.TaskStatusInProgress,
+		Progress:  "30%",
+		CreatedAt: time.Now().Unix(),
+		UpdatedAt: time.Now().Unix(),
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: upstreamID,
+		},
+	}
+	require.NoError(t, model.DB.Create(task).Error)
+	return task
+}
 
 func TestFailTasksWithRefund_CASWinRefundsQuota(t *testing.T) {
 	truncate(t)
@@ -113,133 +241,11 @@ func TestFailTasksWithRefund_DoesNotTouchAlreadyTerminalTask(t *testing.T) {
 	require.Equal(t, 1000, getUserQuota(t, userID))
 	require.Equal(t, 700, getTokenRemainQuota(t, tokenID))
 	require.Equal(t, int64(0), countLogs(t))
-=======
-	"bytes"
-	"context"
-	"io"
-	"net/http"
-	"sync"
-	"testing"
-	"time"
-
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/dto"
-	"github.com/QuantumNous/new-api/model"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/bytedance/gopkg/util/gopool"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-)
-
-type taskPollingFetchAdaptor struct {
-	mu           sync.Mutex
-	taskIDs      []string
-	fetched      chan string
-	blockTaskID  string
-	blockStarted chan struct{}
-	releaseBlock chan struct{}
-	blockOnce    sync.Once
-}
-
-func (a *taskPollingFetchAdaptor) Init(_ *relaycommon.RelayInfo) {}
-
-func (a *taskPollingFetchAdaptor) FetchTask(_ string, _ string, body map[string]any, _ string) (*http.Response, error) {
-	taskID, _ := body["task_id"].(string)
-	if taskID == a.blockTaskID && a.releaseBlock != nil {
-		a.blockOnce.Do(func() {
-			if a.blockStarted != nil {
-				close(a.blockStarted)
-			}
-		})
-		<-a.releaseBlock
-	}
-
-	a.mu.Lock()
-	a.taskIDs = append(a.taskIDs, taskID)
-	a.mu.Unlock()
-	if a.fetched != nil {
-		select {
-		case a.fetched <- taskID:
-		default:
-		}
-	}
-
-	response := dto.TaskResponse[model.Task]{
-		Code: dto.TaskSuccessCode,
-		Data: model.Task{
-			TaskID:   taskID,
-			Status:   model.TaskStatusInProgress,
-			Progress: "30%",
-		},
-	}
-	responseBody, err := common.Marshal(response)
-	if err != nil {
-		return nil, err
-	}
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Body:       io.NopCloser(bytes.NewReader(responseBody)),
-	}, nil
-}
-
-func (a *taskPollingFetchAdaptor) ParseTaskResult([]byte) (*relaycommon.TaskInfo, error) {
-	return &relaycommon.TaskInfo{Status: model.TaskStatusInProgress}, nil
-}
-
-func (a *taskPollingFetchAdaptor) AdjustBillingOnComplete(_ *model.Task, _ *relaycommon.TaskInfo) int {
-	return 0
-}
-
-func (a *taskPollingFetchAdaptor) fetchCount() int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return len(a.taskIDs)
-}
-
-func (a *taskPollingFetchAdaptor) fetchedTaskIDs() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]string(nil), a.taskIDs...)
-}
-
-func seedTaskPollingChannel(t *testing.T, id int, disableSleep bool) {
-	t.Helper()
-	ch := &model.Channel{
-		Id:     id,
-		Type:   constant.ChannelTypeKling,
-		Name:   "polling_channel",
-		Key:    "sk-test",
-		Status: common.ChannelStatusEnabled,
-	}
-	if disableSleep {
-		ch.SetOtherSettings(dto.ChannelOtherSettings{DisableTaskPollingSleep: true})
-	}
-	require.NoError(t, model.DB.Create(ch).Error)
-}
-
-func seedPollingTask(t *testing.T, channelID int, publicID string, upstreamID string) *model.Task {
-	t.Helper()
-	task := &model.Task{
-		TaskID:    publicID,
-		Platform:  constant.TaskPlatform("kling"),
-		UserId:    1,
-		ChannelId: channelID,
-		Action:    constant.TaskActionGenerate,
-		Status:    model.TaskStatusInProgress,
-		Progress:  "30%",
-		CreatedAt: time.Now().Unix(),
-		UpdatedAt: time.Now().Unix(),
-		PrivateData: model.TaskPrivateData{
-			UpstreamTaskID: upstreamID,
-		},
-	}
-	require.NoError(t, model.DB.Create(task).Error)
-	return task
 }
 
 func TestUpdateVideoTasksDefaultSleepWaitsBetweenTasks(t *testing.T) {
 	truncate(t)
+	setTaskPollingTiming(t, 1, 1000)
 
 	const channelID = 101
 	seedTaskPollingChannel(t, channelID, false)
@@ -270,6 +276,7 @@ func TestUpdateVideoTasksDefaultSleepWaitsBetweenTasks(t *testing.T) {
 
 func TestUpdateVideoTasksCanSkipPollingSleepPerChannel(t *testing.T) {
 	truncate(t)
+	setTaskPollingTiming(t, 1, 1000)
 
 	const channelID = 102
 	seedTaskPollingChannel(t, channelID, true)
@@ -300,6 +307,7 @@ func TestUpdateVideoTasksCanSkipPollingSleepPerChannel(t *testing.T) {
 
 func TestUpdateVideoTasksDefaultSleepDoesNotBlockOtherChannels(t *testing.T) {
 	truncate(t)
+	setTaskPollingTiming(t, 1, 1000)
 
 	const firstChannelID = 201
 	const secondChannelID = 202
@@ -340,6 +348,7 @@ func TestUpdateVideoTasksDefaultSleepDoesNotBlockOtherChannels(t *testing.T) {
 
 func TestUpdateVideoTasksSlowChannelDoesNotBlockOtherChannels(t *testing.T) {
 	truncate(t)
+	setTaskPollingTiming(t, 1, 1000)
 
 	const slowChannelID = 251
 	const fastChannelID = 252
@@ -407,6 +416,7 @@ func TestUpdateVideoTasksSlowChannelDoesNotBlockOtherChannels(t *testing.T) {
 
 func TestUpdateVideoTasksMixedChannelSleepSettings(t *testing.T) {
 	truncate(t)
+	setTaskPollingTiming(t, 1, 1000)
 
 	const sleepyChannelID = 301
 	const fastChannelID = 302
@@ -443,5 +453,4 @@ func TestUpdateVideoTasksMixedChannelSleepSettings(t *testing.T) {
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.ElementsMatch(t, []string{"upstream_sleepy_1", "upstream_fast_1", "upstream_fast_2"}, adaptor.fetchedTaskIDs())
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 }

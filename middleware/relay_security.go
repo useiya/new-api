@@ -159,6 +159,27 @@ func AttackModeGuard() gin.HandlerFunc {
 	}
 }
 
+// RelayDownstreamGuard is an operator-controlled relay kill switch. It rejects
+// requests that would dispatch work to an upstream provider before distribution
+// and billing can start.
+func RelayDownstreamGuard() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if common.RelayDownstreamEnabled {
+			c.Next()
+			return
+		}
+		RecordSecurityReject("relay", "downstream_disabled")
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": gin.H{
+				"message": "Relay downstream calls are temporarily disabled.",
+				"type":    "service_unavailable",
+				"code":    "downstream_disabled",
+			},
+		})
+		c.Abort()
+	}
+}
+
 // RelayActiveConnectionLimit limits active long-lived relay slots. It runs after
 // auth so users also hit UserConcurrentLimit, but before upstream distribution.
 func RelayActiveConnectionLimit() gin.HandlerFunc {

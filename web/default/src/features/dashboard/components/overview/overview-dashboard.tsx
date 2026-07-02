@@ -61,10 +61,7 @@ import { AnnouncementsPanel } from './announcements-panel'
 import { ApiInfoPanel } from './api-info-panel'
 import { FAQPanel } from './faq-panel'
 import { PerformanceHealthPanel } from './performance-health-panel'
-import {
-  SummaryCards,
-  type OverviewTimeRangePreset,
-} from './summary-cards'
+import { SummaryCards, type OverviewTimeRangePreset } from './summary-cards'
 import { UptimePanel } from './uptime-panel'
 
 const SETUP_GUIDE_VISIBILITY_STORAGE_KEY =
@@ -781,7 +778,7 @@ export function OverviewDashboard() {
               className={cn(
                 'text-muted-foreground h-7 px-2.5 text-xs font-medium sm:h-8 sm:px-3 sm:text-sm',
                 timeRangePreset === preset.value &&
-                  'bg-background text-primary shadow-sm hover:bg-background hover:text-primary'
+                  'bg-background text-primary hover:bg-background hover:text-primary shadow-sm'
               )}
             >
               {t(preset.labelKey)}

@@ -147,6 +147,7 @@ export const channelFormSchema = z
     weight: z.number().optional(),
     retry_times: z.number().min(1).optional(),
     retry_delay_ms: z.number().min(0).optional(),
+    max_concurrent_requests: z.number().min(0).optional().nullable(),
     test_model: z.string().optional(),
     auto_ban: z.number().optional(),
     status: z.number(),
@@ -312,6 +313,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   weight: 0,
   retry_times: 1,
   retry_delay_ms: 1000,
+  max_concurrent_requests: 0,
   test_model: '',
   auto_ban: 1,
   status: CHANNEL_STATUS.ENABLED,
@@ -455,6 +457,7 @@ export function transformChannelToFormDefaults(
     weight: channel.weight || 0,
     retry_times: channel.retry_times || 1,
     retry_delay_ms: channel.retry_delay_ms ?? 1000,
+    max_concurrent_requests: channel.max_concurrent_requests ?? 0,
     test_model: channel.test_model || '',
     auto_ban: channel.auto_ban ?? 1,
     status: channel.status,
@@ -660,6 +663,10 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     weight: formData.weight || null,
     retry_times: formData.retry_times || 1,
     retry_delay_ms: formData.retry_delay_ms ?? 1000,
+    max_concurrent_requests:
+      formData.max_concurrent_requests && formData.max_concurrent_requests > 0
+        ? formData.max_concurrent_requests
+        : null,
     test_model: formData.test_model || null,
     auto_ban: formData.auto_ban ?? 1,
     status: formData.status,
@@ -710,6 +717,10 @@ export function transformFormDataToUpdatePayload(
     weight: formData.weight ?? 0,
     retry_times: formData.retry_times || 1,
     retry_delay_ms: formData.retry_delay_ms ?? 1000,
+    max_concurrent_requests:
+      formData.max_concurrent_requests && formData.max_concurrent_requests > 0
+        ? formData.max_concurrent_requests
+        : null,
     test_model: formData.test_model || null,
     auto_ban: formData.auto_ban ?? 1,
     status_code_mapping: formData.status_code_mapping || null,

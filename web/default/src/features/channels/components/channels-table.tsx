@@ -16,9 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-<<<<<<< HEAD
 import {
   type OnChangeFn,
   type ColumnFiltersState,
@@ -30,8 +30,8 @@ import { useTranslation } from 'react-i18next'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -40,13 +40,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-=======
-import type { OnChangeFn, SortingState, Row } from '@tanstack/react-table'
-import { Eye, EyeOff } from 'lucide-react'
-import { useState, useMemo, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
@@ -55,17 +48,6 @@ import {
   useDebouncedColumnFilter,
   useDataTable,
 } from '@/components/data-table'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { useMediaQuery } from '@/hooks'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { getLobeIcon } from '@/lib/lobe-icon'
-
 import { getChannels, searchChannels, getGroups } from '../api'
 import {
   DEFAULT_PAGE_SIZE,
@@ -80,13 +62,11 @@ import {
   getChannelTypeLabel,
 } from '../lib'
 import type { Channel, ChannelSortBy } from '../types'
-import { ChannelCard } from './channel-card'
 import { useChannelsColumns } from './channels-columns'
 import { useChannels } from './channels-provider'
 import { DataTableBulkActions } from './data-table-bulk-actions'
 
 const route = getRouteApi('/_authenticated/channels/')
-<<<<<<< HEAD
 const ALL_FILTER_VALUE = 'all'
 const QUICK_TYPE_FILTERS = [
   { label: 'OpenAI', icon: 'OpenAI.Color' },
@@ -99,10 +79,6 @@ const QUICK_STATUS_FILTERS = CHANNEL_STATUS_OPTIONS as ReadonlyArray<{
   value: string
   label: string
 }>
-=======
-const CHANNELS_COLUMN_VISIBILITY_STORAGE_KEY = 'channels:column-visibility'
-const CHANNELS_VIEW_MODE_STORAGE_KEY = 'channels:view-mode'
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 
 const CHANNEL_SORTABLE_COLUMNS = new Set<ChannelSortBy>([
   'id',
@@ -124,7 +100,9 @@ function getSingleFilterValue(
   columnId: string
 ): string | undefined {
   const value = columnFilters.find((filter) => filter.id === columnId)?.value
-  return Array.isArray(value) ? value.find((item) => item !== ALL_FILTER_VALUE) : undefined
+  return Array.isArray(value)
+    ? value.find((item) => item !== ALL_FILTER_VALUE)
+    : undefined
 }
 
 function setSingleFilterValue(
@@ -150,10 +128,10 @@ function FilterPill(props: {
       size='sm'
       onClick={props.onClick}
       className={cn(
-        'h-8 rounded-full border-border/80 bg-background px-3 text-sm font-semibold shadow-none transition-colors',
+        'border-border/80 bg-background h-8 rounded-full px-3 text-sm font-semibold shadow-none transition-colors',
         'hover:border-primary/50 hover:bg-primary/5 hover:text-primary',
         props.active &&
-          'border-primary/40 bg-primary/10 text-primary shadow-sm hover:bg-primary/15 hover:text-primary'
+          'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary shadow-sm'
       )}
     >
       {props.children}
@@ -188,17 +166,19 @@ function ChannelsFilterSelect(props: {
     <Select
       value={props.value || ALL_FILTER_VALUE}
       onValueChange={(value) =>
-        props.onChange(
-          !value || value === ALL_FILTER_VALUE ? undefined : value
-        )
+        props.onChange(!value || value === ALL_FILTER_VALUE ? undefined : value)
       }
     >
-      <SelectTrigger className={cn('w-full sm:w-[140px] lg:w-[160px]', props.className)}>
+      <SelectTrigger
+        className={cn('w-full sm:w-[140px] lg:w-[160px]', props.className)}
+      >
         <SelectValue>{selectedLabel}</SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         <SelectGroup>
-          <SelectItem value={ALL_FILTER_VALUE}>{props.fallbackLabel}</SelectItem>
+          <SelectItem value={ALL_FILTER_VALUE}>
+            {props.fallbackLabel}
+          </SelectItem>
           {props.options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
               {option.label}
@@ -212,13 +192,7 @@ function ChannelsFilterSelect(props: {
 
 export function ChannelsTable() {
   const { t } = useTranslation()
-  const {
-    enableTagMode,
-    idSort,
-    batchMode,
-    sensitiveVisible,
-    setSensitiveVisible,
-  } = useChannels()
+  const { enableTagMode, idSort } = useChannels()
   const isMobile = useMediaQuery('(max-width: 640px)')
 
   // Table state
@@ -401,7 +375,7 @@ export function ChannelsTable() {
   const typeCounts = data?.data?.type_counts
 
   // Columns configuration
-  const columns = useChannelsColumns({ enableSelection: batchMode })
+  const columns = useChannelsColumns()
 
   // React Table instance
   const { table } = useDataTable({
@@ -413,13 +387,10 @@ export function ChannelsTable() {
       models: false,
       tag: false,
     },
-    columnVisibilityStorageKey: CHANNELS_COLUMN_VISIBILITY_STORAGE_KEY,
     columnFilters,
     pagination,
     globalFilter,
-    enableRowSelection: batchMode
-      ? (row: Row<Channel>) => !isTagAggregateRow(row.original)
-      : false,
+    enableRowSelection: (row: Row<Channel>) => !isTagAggregateRow(row.original),
     onSortingChange: handleSortingChange,
     onColumnFiltersChange,
     onPaginationChange,
@@ -431,12 +402,6 @@ export function ChannelsTable() {
     withExpandedRowModel: true,
     ensurePageInRange,
   })
-
-  useEffect(() => {
-    if (!batchMode) {
-      table.resetRowSelection()
-    }
-  }, [batchMode, table])
 
   // Prepare filter options from existing channel types only.
   const typeFilterOptions = useMemo(() => {
@@ -492,10 +457,7 @@ export function ChannelsTable() {
 
   const groupFilterOptions = [
     { label: t('All Groups'), value: 'all' },
-    ...groupOptions.map((option) => ({
-      ...option,
-      label: sensitiveVisible ? option.label : '••••',
-    })),
+    ...groupOptions,
   ]
 
   const statusFilterValue = getSingleFilterValue(columnFilters, 'status')
@@ -515,7 +477,9 @@ export function ChannelsTable() {
   const handleQuickTypeFilter = (
     label: (typeof QUICK_TYPE_FILTER_LABELS)[number]
   ) => {
-    const matchedOption = typeFilterOptions.find((option) => option.label === label)
+    const matchedOption = typeFilterOptions.find(
+      (option) => option.label === label
+    )
     if (!matchedOption || matchedOption.value === ALL_FILTER_VALUE) {
       return
     }
@@ -563,10 +527,7 @@ export function ChannelsTable() {
             onClick={() => handleQuickTypeFilter(filter.label)}
           >
             <span className='inline-flex items-center gap-1.5'>
-              <ProviderFilterIcon
-                icon={filter.icon}
-                label={filter.label}
-              />
+              <ProviderFilterIcon icon={filter.icon} label={filter.label} />
               <span>{t(filter.label)}</span>
             </span>
           </FilterPill>
@@ -633,14 +594,7 @@ export function ChannelsTable() {
         'No channels available. Create your first channel to get started.'
       )}
       skeletonKeyPrefix='channel-skeleton'
-      enableCardView
-      viewModeStorageKey={CHANNELS_VIEW_MODE_STORAGE_KEY}
-      renderCard={(row, { isSelected }) => (
-        <ChannelCard row={row} isSelected={isSelected} />
-      )}
-      cardGridClassName='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-3'
       applyHeaderSize
-<<<<<<< HEAD
       toolbar={customToolbar}
       getRowClassName={(row, { isMobile }) =>
         isDisabledChannelRow(row.original)
@@ -650,75 +604,6 @@ export function ChannelsTable() {
           : undefined
       }
       bulkActions={<DataTableBulkActions table={table} />}
-=======
-      toolbarProps={{
-        searchPlaceholder: t('Filter by name, ID, or key...'),
-        searchDebounceMs: 500,
-        onReset: () => {
-          resetModelFilterInput()
-        },
-        additionalSearch: (
-          <Input
-            placeholder={t('Filter by model...')}
-            value={modelFilterInput}
-            onChange={onModelFilterInputChange}
-            onCompositionStart={onModelFilterCompositionStart}
-            onCompositionEnd={onModelFilterCompositionEnd}
-            className='w-full sm:w-[150px] lg:w-[180px]'
-          />
-        ),
-        filters: [
-          {
-            columnId: 'status',
-            title: t('Status'),
-            options: [...CHANNEL_STATUS_OPTIONS],
-            singleSelect: true,
-          },
-          {
-            columnId: 'type',
-            title: t('Type'),
-            options: typeFilterOptions,
-            singleSelect: true,
-          },
-          {
-            columnId: 'group',
-            title: t('Group'),
-            options: groupFilterOptions,
-            singleSelect: true,
-          },
-        ],
-        preActions: (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant='ghost'
-                  size='icon'
-                  onClick={() => setSensitiveVisible(!sensitiveVisible)}
-                  aria-label={sensitiveVisible ? t('Hide') : t('Show')}
-                  className='text-muted-foreground hover:text-foreground size-8'
-                />
-              }
-            >
-              {sensitiveVisible ? <Eye /> : <EyeOff />}
-            </TooltipTrigger>
-            <TooltipContent>
-              {sensitiveVisible ? t('Hide') : t('Show')}
-            </TooltipContent>
-          </Tooltip>
-        ),
-      }}
-      getRowClassName={(row, { isMobile }) => {
-        if (!isDisabledChannelRow(row.original)) {
-          return undefined
-        }
-        if (isMobile) {
-          return DISABLED_ROW_MOBILE
-        }
-        return DISABLED_ROW_DESKTOP
-      }}
-      bulkActions={batchMode ? <DataTableBulkActions table={table} /> : null}
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
     />
   )
 }

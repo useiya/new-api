@@ -178,6 +178,7 @@ export function AnnouncementsSection({
       await updateOption.mutateAsync({
         key: 'console_setting.announcements_enabled',
         value: checked,
+        silent: true,
       })
       setIsEnabled(checked)
       toast.success(t('Setting saved'))
@@ -268,6 +269,7 @@ export function AnnouncementsSection({
       await updateOption.mutateAsync({
         key: 'console_setting.announcements',
         value: JSON.stringify(announcements),
+        silent: true,
       })
       setHasChanges(false)
       toast.success(t('Announcements saved successfully'))

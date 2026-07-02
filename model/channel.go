@@ -41,20 +41,21 @@ type Channel struct {
 	UsedQuota          int64   `json:"used_quota" gorm:"bigint;default:0"`
 	ModelMapping       *string `json:"model_mapping" gorm:"type:text"`
 	//MaxInputTokens     *int    `json:"max_input_tokens" gorm:"default:0"`
-	StatusCodeMapping *string `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
-	Priority          *int64  `json:"priority" gorm:"bigint;default:0"`
-	AutoBan           *int    `json:"auto_ban" gorm:"default:1"`
-	RetryTimes        *int    `json:"retry_times" gorm:"column:retry_times;default:1"`
-	RetryDelayMS      *int    `json:"retry_delay_ms" gorm:"column:retry_delay_ms;default:1000"`
-	ReliabilityScore  float64 `json:"reliability_score" gorm:"column:reliability_score;default:1"`
-	NoUsageCount      int     `json:"no_usage_count" gorm:"column:no_usage_count;default:0"`
-	LastNoUsageTime   int64   `json:"last_no_usage_time" gorm:"column:last_no_usage_time;default:0"`
-	OtherInfo         string  `json:"other_info"`
-	Tag               *string `json:"tag" gorm:"index"`
-	Setting           *string `json:"setting" gorm:"type:text"` // 渠道额外设置
-	ParamOverride     *string `json:"param_override" gorm:"type:text"`
-	HeaderOverride    *string `json:"header_override" gorm:"type:text"`
-	Remark            *string `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
+	StatusCodeMapping     *string `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
+	Priority              *int64  `json:"priority" gorm:"bigint;default:0"`
+	AutoBan               *int    `json:"auto_ban" gorm:"default:1"`
+	RetryTimes            *int    `json:"retry_times" gorm:"column:retry_times;default:1"`
+	RetryDelayMS          *int    `json:"retry_delay_ms" gorm:"column:retry_delay_ms;default:1000"`
+	MaxConcurrentRequests *int    `json:"max_concurrent_requests" gorm:"column:max_concurrent_requests;default:null"` // 渠道级最大并发请求数，NULL/0 表示不限制
+	ReliabilityScore      float64 `json:"reliability_score" gorm:"column:reliability_score;default:1"`
+	NoUsageCount          int     `json:"no_usage_count" gorm:"column:no_usage_count;default:0"`
+	LastNoUsageTime       int64   `json:"last_no_usage_time" gorm:"column:last_no_usage_time;default:0"`
+	OtherInfo             string  `json:"other_info"`
+	Tag                   *string `json:"tag" gorm:"index"`
+	Setting               *string `json:"setting" gorm:"type:text"` // 渠道额外设置
+	ParamOverride         *string `json:"param_override" gorm:"type:text"`
+	HeaderOverride        *string `json:"header_override" gorm:"type:text"`
+	Remark                *string `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
 	// add after v0.8.5
 	ChannelInfo ChannelInfo `json:"channel_info" gorm:"type:json"`
 
@@ -543,6 +544,13 @@ func (channel *Channel) Insert() error {
 	}
 	err = channel.AddAbilities(nil)
 	return err
+}
+
+func UpdateChannelMaxConcurrentRequests(channelId int, limit *int) error {
+	if limit != nil && *limit > 0 {
+		return DB.Model(&Channel{}).Where("id = ?", channelId).Updates(map[string]any{"max_concurrent_requests": *limit}).Error
+	}
+	return DB.Model(&Channel{}).Where("id = ?", channelId).Updates(map[string]any{"max_concurrent_requests": nil}).Error
 }
 
 func (channel *Channel) Update() error {

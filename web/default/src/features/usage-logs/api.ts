@@ -101,9 +101,7 @@ export async function getUsageLogChannelOptions(): Promise<
 
   return items.map((channel) => ({
     value: String(channel.id),
-    label: channel.name
-      ? `${channel.name} #${channel.id}`
-      : `#${channel.id}`,
+    label: channel.name ? `${channel.name} #${channel.id}` : `#${channel.id}`,
   }))
 }
 
@@ -144,7 +142,9 @@ export async function getUsageLogModelOptions(
       : []
 
   return models
-    .filter((model: unknown): model is string => typeof model === 'string' && !!model)
+    .filter(
+      (model: unknown): model is string => typeof model === 'string' && !!model
+    )
     .map((model: string) => ({
       value: model,
       label: model,

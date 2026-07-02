@@ -22,6 +22,7 @@ const (
 
 var batchUpdateStores []map[int]int
 var batchUpdateLocks []sync.Mutex
+var batchUpdaterOnce sync.Once
 
 func init() {
 	for i := 0; i < BatchUpdateTypeCount; i++ {
@@ -31,12 +32,28 @@ func init() {
 }
 
 func InitBatchUpdater() {
-	gopool.Go(func() {
-		for {
-			time.Sleep(time.Duration(common.BatchUpdateInterval) * time.Second)
-			batchUpdate()
-		}
+	batchUpdaterOnce.Do(func() {
+		gopool.Go(func() {
+			for {
+				time.Sleep(time.Duration(common.BatchUpdateInterval) * time.Second)
+				batchUpdate()
+			}
+		})
 	})
+}
+
+func PendingBatchUpdateRecords() int {
+	total := 0
+	for i := 0; i < BatchUpdateTypeCount; i++ {
+		batchUpdateLocks[i].Lock()
+		total += len(batchUpdateStores[i])
+		batchUpdateLocks[i].Unlock()
+	}
+	return total
+}
+
+func FlushBatchUpdates() {
+	batchUpdate()
 }
 
 func addNewRecord(type_ int, id int, value int) {

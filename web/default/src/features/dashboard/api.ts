@@ -17,15 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
-<<<<<<< HEAD
-import type { DashboardStats, QuotaDataItem, UptimeGroupResult } from './types'
-=======
 import type {
+  DashboardStats,
   FlowQuotaDataItem,
   QuotaDataItem,
   UptimeGroupResult,
 } from './types'
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 
 // ============================================================================
 // Dashboard APIs

@@ -49,21 +49,12 @@ require (
 	github.com/tiktoken-go/tokenizer v0.6.2
 	github.com/waffo-com/waffo-go v1.3.2
 	github.com/yapingcat/gomedia v0.0.0-20240906162731-17feea57090c
-<<<<<<< HEAD
 	golang.org/x/crypto v0.50.0
 	golang.org/x/image v0.43.0
 	golang.org/x/net v0.53.0
 	golang.org/x/sync v0.21.0
 	golang.org/x/sys v0.43.0
 	golang.org/x/text v0.38.0
-=======
-	golang.org/x/crypto v0.48.0
-	golang.org/x/image v0.38.0
-	golang.org/x/net v0.50.0
-	golang.org/x/sync v0.20.0
-	golang.org/x/sys v0.41.0
-	golang.org/x/text v0.35.0
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/driver/mysql v1.4.3
 	gorm.io/driver/postgres v1.5.2
@@ -92,11 +83,6 @@ require (
 )
 
 require github.com/Azure/go-ntlmssp v0.1.1
-
-require (
-	github.com/oschwald/geoip2-golang v1.13.0 // indirect
-	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
-)
 
 require (
 	github.com/DmitriyVTitov/size v1.5.0 // indirect

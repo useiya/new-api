@@ -28,7 +28,10 @@ var GeoFilterEnabled bool
 var GeoFilterMode string         // "blacklist" 或 "whitelist"
 var GeoBlockedCountries []string // 黑名单国家代码（ISO 3166-1 alpha-2）
 var GeoAllowedCountries []string // 白名单国家代码（ISO 3166-1 alpha-2）
-var GeoIPDatabasePath string
+var GeoIPSourceURL string
+var GeoIPAutoUpdateEnabled bool
+var GeoIPUpdateIntervalHours int
+var GeoIPCacheTTLSeconds int
 
 // temporary variable for sora patch, will be removed in future
 var TaskPricePatches []string

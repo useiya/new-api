@@ -22,19 +22,9 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import {
-  ADMIN_PERMISSION_ACTIONS,
-  ADMIN_PERMISSION_RESOURCES,
-  EMPTY_PERMISSION_CATALOG,
-  hasPermission,
-  normalizeAdminPermissions,
-} from '@/lib/admin-permissions'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
-import { ROLE } from '@/lib/roles'
-import { useAuthStore } from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -71,13 +61,7 @@ import {
   sideDrawerFormClassName,
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
-import {
-  createUser,
-  updateUser,
-  getUser,
-  getGroups,
-  getPermissionCatalog,
-} from '../api'
+import { createUser, updateUser, getUser, getGroups } from '../api'
 import { BINDING_FIELDS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
   userFormSchema,
@@ -103,7 +87,6 @@ export function UsersMutateDrawer({
   const { t } = useTranslation()
   const isUpdate = !!currentRow
   const { triggerRefresh } = useUsers()
-  const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Fetch groups
@@ -114,13 +97,6 @@ export function UsersMutateDrawer({
   })
 
   const groups = groupsData?.data || []
-
-  // Permission catalog is owned by the backend; fetched once and reused.
-  const { data: permissionCatalog = EMPTY_PERMISSION_CATALOG } = useQuery({
-    queryKey: ['admin-permission-catalog'],
-    queryFn: getPermissionCatalog,
-    staleTime: 5 * 60 * 1000,
-  })
 
   const form = useForm<UserFormValues>({
     resolver: zodResolver(userFormSchema),
@@ -146,14 +122,6 @@ export function UsersMutateDrawer({
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
 
-<<<<<<< HEAD
-=======
-  const currentQuotaRaw = form.watch('quota_dollars') || 0
-  const selectedRole = form.watch('role')
-  const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
-  const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
-
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
   const onSubmit = async (data: UserFormValues) => {
     if (!isUpdate) {
       const passwordLength = data.password?.length || 0
@@ -168,11 +136,7 @@ export function UsersMutateDrawer({
 
     setIsSubmitting(true)
     try {
-      const payload = transformFormDataToPayload(
-        data,
-        currentRow?.id,
-        permissionCatalog
-      )
+      const payload = transformFormDataToPayload(data, currentRow?.id)
       const result = isUpdate
         ? await updateUser(payload as typeof payload & { id: number })
         : await createUser(payload)
@@ -382,19 +346,10 @@ export function UsersMutateDrawer({
                       </FormLabel>
                       <FormControl>
                         <Input
-<<<<<<< HEAD
                           value={
                             tokensOnly
                               ? String(field.value || 0)
                               : (field.value || 0).toFixed(6)
-=======
-                          {...field}
-                          type='password'
-                          placeholder={
-                            isUpdate
-                              ? t('Leave empty to keep unchanged')
-                              : t('Enter password (8-20 characters)')
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
                           }
                           readOnly
                         />
@@ -407,9 +362,9 @@ export function UsersMutateDrawer({
                   )}
                 />
 
-	                <FormField
-	                  control={form.control}
-	                  name='remark'
+                <FormField
+                  control={form.control}
+                  name='remark'
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>{t('Remark')}</FormLabel>
@@ -422,141 +377,41 @@ export function UsersMutateDrawer({
                           rows={3}
                         />
                       </FormControl>
-	                      <FormMessage />
-	                    </FormItem>
-	                  )}
-	                />
-
-<<<<<<< HEAD
-	                <FormField
-	                  control={form.control}
-	                  name='max_concurrent_requests'
-	                  render={({ field }) => (
-	                    <FormItem>
-	                      <FormLabel>{t('Max concurrent requests')}</FormLabel>
-	                      <FormControl>
-	                        <Input
-	                          type='number'
-	                          min='1'
-	                          placeholder={t('Unlimited')}
-	                          value={field.value ?? ''}
-	                          onChange={(e) =>
-	                            field.onChange(
-	                              e.target.value ? Number(e.target.value) : null
-	                            )
-	                          }
-	                        />
-	                      </FormControl>
-	                      <FormDescription>
-	                        {t(
-	                          'Leave empty to use the system default concurrent limit'
-	                        )}
-	                      </FormDescription>
-	                      <FormMessage />
-	                    </FormItem>
-	                  )}
-	                />
-	              </SideDrawerSection>
-	            )}
-=======
-              {canEditAdminPermissions &&
-                targetIsAdmin &&
-                permissionCatalog.resources.length > 0 && (
-                <SideDrawerSection>
-                  <h3 className='text-sm font-medium'>
-                    {t('Admin Permissions')}
-                  </h3>
-                  <p className='text-muted-foreground text-xs'>
-                    {t(
-                      'Default administrator permissions can be overridden for this user.'
-                    )}
-                  </p>
-                  <FormField
-                    control={form.control}
-                    name='admin_permissions'
-                    render={({ field }) => {
-                      const selected = normalizeAdminPermissions(
-                        field.value,
-                        permissionCatalog
-                      )
-                      return (
-                        <FormItem>
-                          <div className='space-y-3'>
-                            {permissionCatalog.resources.map((resource) => (
-                              <div
-                                key={resource.resource}
-                                className='space-y-2 rounded-md border p-3'
-                              >
-                                <div className='text-sm font-medium'>
-                                  {t(resource.label_key)}
-                                </div>
-                                <div className='space-y-2'>
-                                  {resource.actions.map((option) => (
-                                    <label
-                                      key={option.action}
-                                      className='flex items-start gap-3'
-                                    >
-                                      <Checkbox
-                                        checked={
-                                          selected[resource.resource]?.[
-                                            option.action
-                                          ] === true
-                                        }
-                                        onCheckedChange={(checked) => {
-                                          field.onChange({
-                                            ...selected,
-                                            [resource.resource]: {
-                                              ...selected[resource.resource],
-                                              [option.action]: checked === true,
-                                            },
-                                          })
-                                        }}
-                                      />
-                                      <span className='flex flex-col gap-1'>
-                                        <span className='text-sm font-medium'>
-                                          {t(option.label_key)}
-                                        </span>
-                                        <span className='text-muted-foreground text-xs'>
-                                          {t(option.description_key)}
-                                        </span>
-                                      </span>
-                                    </label>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                          <FormMessage />
-                        </FormItem>
-                      )
-                    }}
-                  />
-                  {currentUser && (
-                    <p className='text-muted-foreground text-xs'>
-                      {hasPermission(
-                        currentUser,
-                        ADMIN_PERMISSION_RESOURCES.CHANNEL,
-                        ADMIN_PERMISSION_ACTIONS.SENSITIVE_WRITE
-                      )
-                        ? t('Your account can edit sensitive channel settings.')
-                        : t('Your account cannot edit sensitive channel settings.')}
-                    </p>
+                      <FormMessage />
+                    </FormItem>
                   )}
-                </SideDrawerSection>
-              )}
+                />
 
-              {/* Binding Information (Read-only) */}
-              {isUpdate && (
-                <SideDrawerSection>
-                  <h3 className='text-sm font-medium'>
-                    {t('Binding Information')}
-                  </h3>
-                  <p className='text-muted-foreground text-xs'>
-                    {t(
-                      'Third-party account bindings (read-only, managed by user in profile settings)'
-                    )}
-                  </p>
->>>>>>> 43591fba77627cf71f40bcf8e520491fe6ca5c5e
+                <FormField
+                  control={form.control}
+                  name='max_concurrent_requests'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Max concurrent requests')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min='1'
+                          placeholder={t('Unlimited')}
+                          value={field.value ?? ''}
+                          onChange={(e) =>
+                            field.onChange(
+                              e.target.value ? Number(e.target.value) : null
+                            )
+                          }
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'Leave empty to use the system default concurrent limit'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </SideDrawerSection>
+            )}
 
             {/* Binding Information (Read-only) */}
             {isUpdate && (

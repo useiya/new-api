@@ -78,7 +78,7 @@ func SetRelayRouter(router *gin.Engine) {
 	playgroundRouter := router.Group("/pg")
 	playgroundRouter.Use(middleware.RouteTag("relay"))
 	playgroundRouter.Use(middleware.SystemPerformanceCheck())
-	playgroundRouter.Use(middleware.UserAuth(), middleware.UserConcurrentLimit(), middleware.Distribute())
+	playgroundRouter.Use(middleware.UserAuth(), middleware.RelayDownstreamGuard(), middleware.UserConcurrentLimit(), middleware.RelayGlobalConcurrentLimit(), middleware.Distribute())
 	{
 		playgroundRouter.POST("/chat/completions", controller.Playground)
 	}
@@ -92,11 +92,13 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.Use(middleware.RelayRouteClassRateLimit())
 	relayV1Router.Use(middleware.TokenAuth())
 	relayV1Router.Use(middleware.UserConcurrentLimit()) // 用户并发控制
+	relayV1Router.Use(middleware.RelayGlobalConcurrentLimit())
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
 	relayV1Router.Use(middleware.RelayActiveConnectionLimit())
 	{
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")
+		wsRouter.Use(middleware.RelayDownstreamGuard())
 		wsRouter.Use(middleware.Distribute())
 		wsRouter.GET("/realtime", func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIRealtime)
@@ -108,68 +110,68 @@ func SetRelayRouter(router *gin.Engine) {
 		httpRouter.Use(middleware.Distribute())
 
 		// claude related routes
-		httpRouter.POST("/messages", func(c *gin.Context) {
+		httpRouter.POST("/messages", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatClaude)
 		})
 
 		// chat related routes
-		httpRouter.POST("/completions", func(c *gin.Context) {
+		httpRouter.POST("/completions", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAI)
 		})
-		httpRouter.POST("/chat/completions", func(c *gin.Context) {
+		httpRouter.POST("/chat/completions", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAI)
 		})
 
 		// response related routes
-		httpRouter.POST("/responses", func(c *gin.Context) {
+		httpRouter.POST("/responses", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIResponses)
 		})
-		httpRouter.POST("/responses/compact", func(c *gin.Context) {
+		httpRouter.POST("/responses/compact", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIResponsesCompaction)
 		})
 
 		// image related routes
-		httpRouter.POST("/edits", func(c *gin.Context) {
+		httpRouter.POST("/edits", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIImage)
 		})
-		httpRouter.POST("/images/generations", func(c *gin.Context) {
+		httpRouter.POST("/images/generations", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIImage)
 		})
-		httpRouter.POST("/images/edits", func(c *gin.Context) {
+		httpRouter.POST("/images/edits", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIImage)
 		})
 
 		// embedding related routes
-		httpRouter.POST("/embeddings", func(c *gin.Context) {
+		httpRouter.POST("/embeddings", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatEmbedding)
 		})
 
 		// audio related routes
-		httpRouter.POST("/audio/transcriptions", func(c *gin.Context) {
+		httpRouter.POST("/audio/transcriptions", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
-		httpRouter.POST("/audio/translations", func(c *gin.Context) {
+		httpRouter.POST("/audio/translations", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
-		httpRouter.POST("/audio/speech", func(c *gin.Context) {
+		httpRouter.POST("/audio/speech", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAIAudio)
 		})
 
 		// rerank related routes
-		httpRouter.POST("/rerank", func(c *gin.Context) {
+		httpRouter.POST("/rerank", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatRerank)
 		})
 
 		// gemini relay routes
-		httpRouter.POST("/engines/:model/embeddings", func(c *gin.Context) {
+		httpRouter.POST("/engines/:model/embeddings", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatGemini)
 		})
-		httpRouter.POST("/models/*path", func(c *gin.Context) {
+		httpRouter.POST("/models/*path", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatGemini)
 		})
 
 		// other relay routes
-		httpRouter.POST("/moderations", func(c *gin.Context) {
+		httpRouter.POST("/moderations", middleware.RelayDownstreamGuard(), func(c *gin.Context) {
 			controller.Relay(c, types.RelayFormatOpenAI)
 		})
 
@@ -217,9 +219,9 @@ func SetRelayRouter(router *gin.Engine) {
 	relaySunoRouter.Use(middleware.RelayResponseBodyLimit())
 	relaySunoRouter.Use(middleware.GlobalRelayRateLimit())
 	relaySunoRouter.Use(middleware.RelayRouteClassRateLimit())
-	relaySunoRouter.Use(middleware.TokenAuth(), middleware.UserConcurrentLimit(), middleware.RelayActiveConnectionLimit(), middleware.Distribute())
+	relaySunoRouter.Use(middleware.TokenAuth(), middleware.UserConcurrentLimit(), middleware.RelayGlobalConcurrentLimit(), middleware.RelayActiveConnectionLimit(), middleware.Distribute())
 	{
-		relaySunoRouter.POST("/submit/:action", controller.RelayTask)
+		relaySunoRouter.POST("/submit/:action", middleware.RelayDownstreamGuard(), controller.RelayTask)
 		relaySunoRouter.POST("/fetch", controller.RelayTaskFetch)
 		relaySunoRouter.GET("/fetch/:id", controller.RelayTaskFetch)
 	}
@@ -233,7 +235,9 @@ func SetRelayRouter(router *gin.Engine) {
 	relayGeminiRouter.Use(middleware.GlobalRelayRateLimit())
 	relayGeminiRouter.Use(middleware.RelayRouteClassRateLimit())
 	relayGeminiRouter.Use(middleware.TokenAuth())
+	relayGeminiRouter.Use(middleware.RelayDownstreamGuard())
 	relayGeminiRouter.Use(middleware.UserConcurrentLimit())
+	relayGeminiRouter.Use(middleware.RelayGlobalConcurrentLimit())
 	relayGeminiRouter.Use(middleware.ModelRequestRateLimit())
 	relayGeminiRouter.Use(middleware.RelayActiveConnectionLimit())
 	relayGeminiRouter.Use(middleware.Distribute())
@@ -246,24 +250,24 @@ func SetRelayRouter(router *gin.Engine) {
 }
 
 func registerMjRouterGroup(relayMjRouter *gin.RouterGroup) {
-	relayMjRouter.GET("/image/:id", relay.RelayMidjourneyImage)
-	relayMjRouter.Use(middleware.TokenAuth(), middleware.UserConcurrentLimit(), middleware.RelayActiveConnectionLimit(), middleware.Distribute())
+	relayMjRouter.GET("/image/:id", middleware.RelayDownstreamGuard(), relay.RelayMidjourneyImage)
+	relayMjRouter.Use(middleware.TokenAuth(), middleware.UserConcurrentLimit(), middleware.RelayGlobalConcurrentLimit(), middleware.RelayActiveConnectionLimit(), middleware.Distribute())
 	{
-		relayMjRouter.POST("/submit/action", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/shorten", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/modal", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/imagine", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/change", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/simple-change", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/describe", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/blend", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/edits", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/video", controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/action", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/shorten", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/modal", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/imagine", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/change", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/simple-change", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/describe", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/blend", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/edits", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/video", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
 		//relayMjRouter.POST("/notify", controller.RelayMidjourney)
 		relayMjRouter.GET("/task/:id/fetch", controller.RelayMidjourney)
 		relayMjRouter.GET("/task/:id/image-seed", controller.RelayMidjourney)
 		relayMjRouter.POST("/task/list-by-condition", controller.RelayMidjourney)
-		relayMjRouter.POST("/insight-face/swap", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/upload-discord-images", controller.RelayMidjourney)
+		relayMjRouter.POST("/insight-face/swap", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
+		relayMjRouter.POST("/submit/upload-discord-images", middleware.RelayDownstreamGuard(), controller.RelayMidjourney)
 	}
 }
