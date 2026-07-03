@@ -80,6 +80,14 @@ GRANT ALL PRIVILEGES ON `newapi`.* TO 'newapi'@'%';
 FLUSH PRIVILEGES;
 ```
 
+MySQL 时区检查示例：
+
+```bash
+docker exec -it mysql mysql -uroot -p -e "SELECT @@global.time_zone, @@session.time_zone, NOW();"
+```
+
+如果 MySQL 容器已经使用中国时区，`NOW()` 应显示当前北京时间。应用侧 `SQL_DSN` 中的 `loc=Asia%2FShanghai` 用于让 Go MySQL 驱动按中国时区解析 `datetime` / `timestamp` 值。
+
 Redis 可用性检查示例：
 
 ```bash
@@ -123,7 +131,7 @@ SESSION_SECRET=请替换为openssl生成的随机字符串
 CRYPTO_SECRET=请替换为另一个openssl生成的随机字符串
 
 
-SQL_DSN=newapi:请替换为MySQL强密码@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Local
+SQL_DSN=newapi:请替换为MySQL强密码@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai
 REDIS_CONN_STRING=redis://:请替换为Redis强密码@redis:6379/0
 
 ERROR_LOG_ENABLED=true
@@ -410,7 +418,7 @@ SQL_DSN=newapi:password@tcp(localhost:3306)/newapi
 REDIS_CONN_STRING=redis://:password@localhost:6379/0
 
 # 正确：使用容器名或网络别名
-SQL_DSN=newapi:password@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Local
+SQL_DSN=newapi:password@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai
 REDIS_CONN_STRING=redis://:password@redis:6379/0
 ```
 
