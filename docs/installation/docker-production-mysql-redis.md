@@ -30,27 +30,27 @@ Redis 容器
 - MySQL 容器名：`mysql`
 - Redis 容器名：`redis`
 - 应用容器名：`new-api`
-- Docker 网络名：`new-api-prod`
+- Docker 网络名：`1panel-network`
 - 应用访问域名：`https://your-domain.com`
 
 如果你的容器名不同，请把示例中的 `mysql`、`redis` 替换为实际容器名或网络别名。
 
 ## 3. 创建并连接 Docker 网络
 
-创建生产网络：
+确认 1Panel 网络已存在：
 
 ```bash
-docker network create new-api-prod
+docker network inspect 1panel-network >/dev/null
 ```
 
-把已有 MySQL 和 Redis 容器接入该网络：
+把已有 MySQL 和 Redis 容器接入该网络（如果已经在该网络中，命令会提示已存在，可忽略）：
 
 ```bash
-docker network connect new-api-prod mysql
-docker network connect new-api-prod redis
+docker network connect 1panel-network mysql 2>/dev/null || true
+docker network connect 1panel-network redis 2>/dev/null || true
 ```
 
-如果提示容器已经在网络中，可以忽略。检查网络：
+检查网络：
 
 ```bash
 docker inspect mysql --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
@@ -190,7 +190,7 @@ docker rm -f new-api 2>/dev/null || true
 docker run -d \
   --name new-api \
   --restart unless-stopped \
-  --network new-api-prod \
+  --network 1panel-network \
   --env-file /opt/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
   -v /opt/new-api/data:/data \
@@ -208,7 +208,7 @@ docker run -d \
 docker run -d \
   --name new-api \
   --restart unless-stopped \
-  --network new-api-prod \
+  --network 1panel-network \
   --env-file /opt/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
   -v /opt/new-api/data:/data \
@@ -222,7 +222,7 @@ docker run -d \
 
 说明：
 
-- `--network new-api-prod`：让应用通过 `mysql:3306`、`redis:6379` 访问已有容器。
+- `--network 1panel-network`：让应用通过 `mysql:3306`、`redis:6379` 访问已有容器。
 - `-p 127.0.0.1:3000:3000`：只允许宿主机本地访问应用端口，由反向代理对公网提供 HTTPS。
 - `--env-file /opt/new-api/.env.production`：加载生产环境变量。
 - `-v /opt/new-api/data:/data`：持久化应用数据。
@@ -346,7 +346,7 @@ docker rm -f new-api
 docker run -d \
   --name new-api \
   --restart unless-stopped \
-  --network new-api-prod \
+  --network 1panel-network \
   --env-file /opt/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
   -v /opt/new-api/data:/data \
@@ -366,7 +366,7 @@ docker rm -f new-api
 docker run -d \
   --name new-api \
   --restart unless-stopped \
-  --network new-api-prod \
+  --network 1panel-network \
   --env-file /opt/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
   -v /opt/new-api/data:/data \
