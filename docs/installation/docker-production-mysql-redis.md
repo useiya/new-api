@@ -173,7 +173,7 @@ docker build -t new-api:prod .
 如果使用公开镜像，可以跳过构建步骤，后续命令中的镜像名改为：
 
 ```bash
-calciumion/new-api:latest
+ghcr.io/useiya/new-api:latest
 ```
 
 > 如果本地源码包含尚未进入公开镜像的修复，优先使用 `docker build -t new-api:prod .` 从当前源码构建。
@@ -211,7 +211,7 @@ docker run -d \
   --log-dir /app/logs
 ```
 
-如果使用公开镜像，把最后的 `new-api:prod` 换成 `calciumion/new-api:latest`：
+如果使用公开镜像，把最后的 `new-api:prod` 换成 `ghcr.io/useiya/new-api:latest`：
 
 ```bash
 docker run -d \
@@ -225,7 +225,7 @@ docker run -d \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
-  calciumion/new-api:latest \
+  ghcr.io/useiya/new-api:latest \
   --log-dir /app/logs
 ```
 
@@ -320,7 +320,7 @@ docker run -d \
   --log-dir /app/logs
 ```
 
-如果使用公开镜像，把命令中的 `new-api:prod` 换成 `calciumion/new-api:latest`。
+如果使用公开镜像，把命令中的 `new-api:prod` 换成 `ghcr.io/useiya/new-api:latest`。
 
 ### 10.3 多实例验证
 
@@ -482,7 +482,7 @@ docker run -d \
 公开镜像部署时：
 
 ```bash
-docker pull calciumion/new-api:latest
+docker pull ghcr.io/useiya/new-api:latest
 docker rm -f new-api
 docker run -d \
   --name new-api \
@@ -495,7 +495,7 @@ docker run -d \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
-  calciumion/new-api:latest \
+  ghcr.io/useiya/new-api:latest \
   --log-dir /app/logs
 ```
 
@@ -506,7 +506,7 @@ docker logs --tail=100 new-api
 curl http://127.0.0.1:3000/api/status
 ```
 
-多实例升级时，先完成 `git pull && docker build -t new-api:prod .` 或 `docker pull calciumion/new-api:latest`，再删除旧实例并按第 10.2 节重新启动多个实例：
+多实例升级时，先完成 `git pull && docker build -t new-api:prod .` 或 `docker pull ghcr.io/useiya/new-api:latest`，再删除旧实例并按第 10.2 节重新启动多个实例：
 
 ```bash
 docker rm -f new-api-1 new-api-2
