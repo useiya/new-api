@@ -251,7 +251,7 @@ sudo chown -R 1000:1000 /opt/app/new-api/data /opt/app/new-api/logs
 
 ### 10.2 启动两个实例
 
-首次接入旧数据库或升级包含数据库结构变更的版本时，必须先启动 `NODE_TYPE=master` 实例并等待迁移完成，再启动 `NODE_TYPE=slave` 实例。否则 slave 不执行迁移，可能出现类似 `Unknown column 'users.group_id'` 的错误。
+首次接入旧数据库或升级包含数据库结构变更的版本时，必须先启动 `NODE_TYPE=master` 实例并等待迁移完成，再启动 `NODE_TYPE=slave` 实例。否则 slave 不执行迁移，可能出现类似 `Unknown column 'users.group_id'` 或 `Unknown column 'channels.retry_times'` 的错误。
 
 先删除旧实例容器：
 
@@ -436,9 +436,17 @@ sudo chown -R 1000:1000 /opt/app/new-api/data /opt/app/new-api/logs
 docker restart new-api
 ```
 
-### 12.4 报错 Unknown column 'users.group_id'
+### 12.4 报错 Unknown column
 
-这个错误表示当前数据库还没有完成用户分组 ID 迁移。多实例部署时常见原因是先启动了 `NODE_TYPE=slave` 节点，slave 不执行数据库迁移。
+如果出现下面这类错误，表示当前数据库还没有完成新版本 schema 迁移：
+
+```text
+Unknown column 'users.group_id'
+Unknown column 'users.max_concurrent_requests'
+Unknown column 'channels.retry_times'
+```
+
+多实例部署时常见原因是先启动了 `NODE_TYPE=slave` 节点，slave 不执行数据库迁移。
 
 推荐恢复步骤：
 
@@ -447,7 +455,13 @@ docker restart new-api
 3. 查看 master 日志，确认迁移无错误。
 4. 再启动其他 `NODE_TYPE=slave` 实例。
 
-如果 master 也无法完成迁移，先备份数据库，再手工补齐 `users.group_id` 和 `user_groups` 表。
+如果 master 也无法完成迁移，先备份数据库，再执行完整检查与补齐脚本：
+
+```bash
+mysql -h127.0.0.1 -P3306 -uroot -p new_api < docs/installation/mysql-schema-check-fix.sql
+```
+
+该脚本会检查并补齐 `users.group_id`、`users.max_concurrent_requests`、`channels.retry_times`、`channels.retry_delay_ms`、`channels.max_concurrent_requests`、系统任务表、系统实例表、权限表等新版本需要的表和字段。
 
 ## 13. 升级
 
