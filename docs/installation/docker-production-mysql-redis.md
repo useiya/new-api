@@ -9,7 +9,7 @@
   ↓
 HTTPS 反向代理（Nginx / Caddy / 宝塔等）
   ↓
-new-api 容器：内部监听 3000
+new-api 容器：内部监听 3000（可运行多个实例）
   ↓
 MySQL 容器
 Redis 容器
@@ -29,7 +29,8 @@ Redis 容器
 
 - MySQL 容器名：`mysql`
 - Redis 容器名：`redis`
-- 应用容器名：`new-api`
+- 单实例应用容器名：`new-api`
+- 多实例应用容器名示例：`new-api-1`、`new-api-2`
 - Docker 网络名：`1panel-network`
 - 应用访问域名：`https://your-domain.com`
 
@@ -92,7 +93,7 @@ docker exec -it redis redis-cli -a 'Redis强密码' ping
 建议部署目录：
 
 ```text
-/opt/new-api/
+/opt/app/new-api/
 ├── .env.production
 ├── data/
 └── logs/
@@ -101,8 +102,8 @@ docker exec -it redis redis-cli -a 'Redis强密码' ping
 创建目录并设置权限：
 
 ```bash
-mkdir -p /opt/new-api/data /opt/new-api/logs
-cd /opt/new-api
+mkdir -p /opt/app/new-api/data /opt/app/new-api/logs
+cd /opt/app/new-api
 sudo chown -R 1000:1000 data logs
 ```
 
@@ -110,7 +111,7 @@ sudo chown -R 1000:1000 data logs
 
 ## 6. 生产环境变量
 
-创建 `/opt/new-api/.env.production`：
+创建 `/opt/app/new-api/.env.production`：
 
 ```env
 ENVIRONMENT=production
@@ -174,8 +175,8 @@ calciumion/new-api:latest
 先确认部署目录存在：
 
 ```bash
-mkdir -p /opt/new-api/data /opt/new-api/logs
-sudo chown -R 1000:1000 /opt/new-api/data /opt/new-api/logs
+mkdir -p /opt/app/new-api/data /opt/app/new-api/logs
+sudo chown -R 1000:1000 /opt/app/new-api/data /opt/app/new-api/logs
 ```
 
 启动前如果已有旧容器，先停止并删除旧应用容器：
@@ -191,10 +192,10 @@ docker run -d \
   --name new-api \
   --restart unless-stopped \
   --network 1panel-network \
-  --env-file /opt/new-api/.env.production \
+  --env-file /opt/app/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
-  -v /opt/new-api/data:/data \
-  -v /opt/new-api/logs:/app/logs \
+  -v /opt/app/new-api/data:/data \
+  -v /opt/app/new-api/logs:/app/logs \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
@@ -209,10 +210,10 @@ docker run -d \
   --name new-api \
   --restart unless-stopped \
   --network 1panel-network \
-  --env-file /opt/new-api/.env.production \
+  --env-file /opt/app/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
-  -v /opt/new-api/data:/data \
-  -v /opt/new-api/logs:/app/logs \
+  -v /opt/app/new-api/data:/data \
+  -v /opt/app/new-api/logs:/app/logs \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
@@ -224,9 +225,9 @@ docker run -d \
 
 - `--network 1panel-network`：让应用通过 `mysql:3306`、`redis:6379` 访问已有容器。
 - `-p 127.0.0.1:3000:3000`：只允许宿主机本地访问应用端口，由反向代理对公网提供 HTTPS。
-- `--env-file /opt/new-api/.env.production`：加载生产环境变量。
-- `-v /opt/new-api/data:/data`：持久化应用数据。
-- `-v /opt/new-api/logs:/app/logs`：持久化日志。
+- `--env-file /opt/app/new-api/.env.production`：加载生产环境变量。
+- `-v /opt/app/new-api/data:/data`：持久化应用数据。
+- `-v /opt/app/new-api/logs:/app/logs`：持久化日志。
 - `--cap-drop ALL` 和 `no-new-privileges`：降低容器运行权限。
 
 ## 9. 验证运行状态
@@ -251,7 +252,114 @@ curl http://127.0.0.1:3000/api/status
 
 如果返回成功状态，说明应用已经能正常启动。
 
-## 10. Nginx 反向代理示例
+## 10. 多实例部署（可选）
+
+`new-api` 支持多实例部署。多实例时所有应用容器共享同一个 MySQL、Redis、`SESSION_SECRET` 和 `CRYPTO_SECRET`，但每个实例应使用不同的容器名、宿主机端口、数据目录、日志目录和 `NODE_NAME`。
+
+### 10.1 多实例目录
+
+```bash
+mkdir -p /opt/app/new-api/data/node-1 /opt/app/new-api/data/node-2 \
+  /opt/app/new-api/logs/node-1 /opt/app/new-api/logs/node-2
+sudo chown -R 1000:1000 /opt/app/new-api/data /opt/app/new-api/logs
+```
+
+### 10.2 启动两个实例
+
+先删除旧实例容器：
+
+```bash
+docker rm -f new-api-1 new-api-2 2>/dev/null || true
+```
+
+启动第一个实例：
+
+```bash
+docker run -d \
+  --name new-api-1 \
+  --restart unless-stopped \
+  --network 1panel-network \
+  --env-file /opt/app/new-api/.env.production \
+  -e NODE_NAME=new-api-node-1 \
+  -p 127.0.0.1:3001:3000 \
+  -v /opt/app/new-api/data/node-1:/data \
+  -v /opt/app/new-api/logs/node-1:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  new-api:prod \
+  --log-dir /app/logs
+```
+
+启动第二个实例：
+
+```bash
+docker run -d \
+  --name new-api-2 \
+  --restart unless-stopped \
+  --network 1panel-network \
+  --env-file /opt/app/new-api/.env.production \
+  -e NODE_NAME=new-api-node-2 \
+  -p 127.0.0.1:3002:3000 \
+  -v /opt/app/new-api/data/node-2:/data \
+  -v /opt/app/new-api/logs/node-2:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  new-api:prod \
+  --log-dir /app/logs
+```
+
+如果使用公开镜像，把命令中的 `new-api:prod` 换成 `calciumion/new-api:latest`。
+
+### 10.3 多实例验证
+
+```bash
+docker ps --filter name=new-api
+curl http://127.0.0.1:3001/api/status
+curl http://127.0.0.1:3002/api/status
+```
+
+### 10.4 多实例 Nginx upstream 示例
+
+```nginx
+upstream new_api_backend {
+    server 127.0.0.1:3001 max_fails=3 fail_timeout=30s;
+    server 127.0.0.1:3002 max_fails=3 fail_timeout=30s;
+}
+
+server {
+    listen 80;
+    server_name your-domain.com;
+
+    location / {
+        proxy_pass http://new_api_backend;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+### 10.5 多实例注意事项
+
+- 所有实例必须使用相同的 `SQL_DSN`、`REDIS_CONN_STRING`、`SESSION_SECRET`、`CRYPTO_SECRET`。
+- 每个实例建议设置不同的 `NODE_NAME`，方便审计日志和系统实例页识别节点。
+- 每个实例使用不同宿主机端口，例如 `3001`、`3002`。
+- 每个实例使用独立 `/data` 和 `/app/logs` 挂载目录，避免文件写入互相覆盖。
+- 反向代理负责把公网流量分发到多个本地端口。
+
+## 11. 单实例 Nginx 反向代理示例
 
 ```nginx
 server {
@@ -283,9 +391,9 @@ server {
 certbot --nginx -d your-domain.com
 ```
 
-## 11. 常见问题
+## 12. 常见问题
 
-### 11.1 应用连接不上 MySQL / Redis
+### 12.1 应用连接不上 MySQL / Redis
 
 先检查应用、MySQL、Redis 是否在同一个 Docker 网络：
 
@@ -307,7 +415,7 @@ SQL_DSN=newapi:password@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&lo
 REDIS_CONN_STRING=redis://:password@redis:6379/0
 ```
 
-### 11.2 登录状态异常或多节点状态不一致
+### 12.2 登录状态异常或多节点状态不一致
 
 固定并保管好：
 
@@ -318,12 +426,12 @@ CRYPTO_SECRET=固定随机字符串
 
 不要每次重启生成新值。后续扩容多个 `new-api` 容器时，所有节点必须使用相同的 `SESSION_SECRET` 和 `CRYPTO_SECRET`。
 
-### 11.3 挂载目录无权限
+### 12.3 挂载目录无权限
 
 确认目录归属：
 
 ```bash
-sudo chown -R 1000:1000 /opt/new-api/data /opt/new-api/logs
+sudo chown -R 1000:1000 /opt/app/new-api/data /opt/app/new-api/logs
 ```
 
 然后重启应用容器：
@@ -332,9 +440,9 @@ sudo chown -R 1000:1000 /opt/new-api/data /opt/new-api/logs
 docker restart new-api
 ```
 
-## 12. 升级
+## 13. 升级
 
-升级前建议备份 MySQL 数据库和 `/opt/new-api/data`、`/opt/new-api/logs`。
+升级前建议备份 MySQL 数据库和 `/opt/app/new-api/data`、`/opt/app/new-api/logs`。
 
 源码构建部署时：
 
@@ -347,10 +455,10 @@ docker run -d \
   --name new-api \
   --restart unless-stopped \
   --network 1panel-network \
-  --env-file /opt/new-api/.env.production \
+  --env-file /opt/app/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
-  -v /opt/new-api/data:/data \
-  -v /opt/new-api/logs:/app/logs \
+  -v /opt/app/new-api/data:/data \
+  -v /opt/app/new-api/logs:/app/logs \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
@@ -367,10 +475,10 @@ docker run -d \
   --name new-api \
   --restart unless-stopped \
   --network 1panel-network \
-  --env-file /opt/new-api/.env.production \
+  --env-file /opt/app/new-api/.env.production \
   -p 127.0.0.1:3000:3000 \
-  -v /opt/new-api/data:/data \
-  -v /opt/new-api/logs:/app/logs \
+  -v /opt/app/new-api/data:/data \
+  -v /opt/app/new-api/logs:/app/logs \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
@@ -383,4 +491,10 @@ docker run -d \
 ```bash
 docker logs --tail=100 new-api
 curl http://127.0.0.1:3000/api/status
+```
+
+多实例升级时，先完成 `git pull && docker build -t new-api:prod .` 或 `docker pull calciumion/new-api:latest`，再删除旧实例并按第 10.2 节重新启动多个实例：
+
+```bash
+docker rm -f new-api-1 new-api-2
 ```
