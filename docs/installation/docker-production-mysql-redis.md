@@ -1,6 +1,6 @@
-# Docker 生产部署 new-api（复用已有 MySQL / Redis）
+# Docker run 生产部署 new-api（复用已有 MySQL / Redis）
 
-本文适用于只部署 `new-api` 应用容器，MySQL 和 Redis 已经作为 Docker 容器运行的生产环境。目标是让应用容器通过 Docker 内部网络访问 MySQL / Redis，由宿主机上的 Nginx、Caddy 或其他网关提供 HTTPS 反向代理。
+本文适用于不使用 `docker-compose`、只通过 `docker run` 部署 `new-api` 应用容器的生产环境。MySQL 和 Redis 已经作为 Docker 容器运行，应用容器通过 Docker 内部网络访问 MySQL / Redis，由宿主机上的 Nginx、Caddy 或其他网关提供 HTTPS 反向代理。
 
 ## 1. 部署架构
 
@@ -93,7 +93,6 @@ docker exec -it redis redis-cli -a 'Redis强密码' ping
 
 ```text
 /opt/new-api/
-├── docker-compose.prod.yml
 ├── .env.production
 ├── data/
 └── logs/
@@ -151,64 +150,86 @@ openssl rand -base64 48
 
 分别填入 `SESSION_SECRET` 和 `CRYPTO_SECRET`。两个值不要相同，也不要提交到 Git 仓库。
 
-## 7. Docker Compose 配置
+## 7. 构建或选择镜像
 
-如果需要使用当前源码构建镜像，把 `docker-compose.prod.yml` 放在项目源码根目录：
+本文不使用 `docker-compose`，只使用 Docker 原生命令部署。
 
-```yaml
-services:
-  new-api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: new-api:prod
-    container_name: new-api
-    restart: unless-stopped
-    env_file:
-      - .env.production
-    command: ["--log-dir", "/app/logs"]
-    ports:
-      - "127.0.0.1:3000:3000"
-    volumes:
-      - ./data:/data
-      - ./logs:/app/logs
-    networks:
-      - new-api-prod
-    init: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -o '\"success\":\\s*true' || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
-networks:
-  new-api-prod:
-    external: true
-    name: new-api-prod
-```
-
-如果使用已经构建好的镜像，把 `build` 替换为 `image` 即可：
-
-```yaml
-services:
-  new-api:
-    image: calciumion/new-api:latest
-```
-
-> 如果本地源码包含尚未进入公开镜像的修复，优先使用 `build` 方式从当前源码构建。
-
-## 8. 启动和验证
-
-源码构建并启动：
+如果服务器上有当前项目源码，推荐先在源码根目录构建生产镜像：
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+cd /path/to/new-api
+docker build -t new-api:prod .
 ```
+
+如果使用公开镜像，可以跳过构建步骤，后续命令中的镜像名改为：
+
+```bash
+calciumion/new-api:latest
+```
+
+> 如果本地源码包含尚未进入公开镜像的修复，优先使用 `docker build -t new-api:prod .` 从当前源码构建。
+
+## 8. 使用 docker run 启动
+
+先确认部署目录存在：
+
+```bash
+mkdir -p /opt/new-api/data /opt/new-api/logs
+sudo chown -R 1000:1000 /opt/new-api/data /opt/new-api/logs
+```
+
+启动前如果已有旧容器，先停止并删除旧应用容器：
+
+```bash
+docker rm -f new-api 2>/dev/null || true
+```
+
+使用本地构建镜像启动：
+
+```bash
+docker run -d \
+  --name new-api \
+  --restart unless-stopped \
+  --network new-api-prod \
+  --env-file /opt/new-api/.env.production \
+  -p 127.0.0.1:3000:3000 \
+  -v /opt/new-api/data:/data \
+  -v /opt/new-api/logs:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  new-api:prod \
+  --log-dir /app/logs
+```
+
+如果使用公开镜像，把最后的 `new-api:prod` 换成 `calciumion/new-api:latest`：
+
+```bash
+docker run -d \
+  --name new-api \
+  --restart unless-stopped \
+  --network new-api-prod \
+  --env-file /opt/new-api/.env.production \
+  -p 127.0.0.1:3000:3000 \
+  -v /opt/new-api/data:/data \
+  -v /opt/new-api/logs:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  calciumion/new-api:latest \
+  --log-dir /app/logs
+```
+
+说明：
+
+- `--network new-api-prod`：让应用通过 `mysql:3306`、`redis:6379` 访问已有容器。
+- `-p 127.0.0.1:3000:3000`：只允许宿主机本地访问应用端口，由反向代理对公网提供 HTTPS。
+- `--env-file /opt/new-api/.env.production`：加载生产环境变量。
+- `-v /opt/new-api/data:/data`：持久化应用数据。
+- `-v /opt/new-api/logs:/app/logs`：持久化日志。
+- `--cap-drop ALL` 和 `no-new-privileges`：降低容器运行权限。
+
+## 9. 验证运行状态
 
 查看容器状态：
 
@@ -219,7 +240,7 @@ docker ps --filter name=new-api
 查看日志：
 
 ```bash
-docker compose -f docker-compose.prod.yml logs -f new-api
+docker logs -f new-api
 ```
 
 检查健康状态：
@@ -230,7 +251,7 @@ curl http://127.0.0.1:3000/api/status
 
 如果返回成功状态，说明应用已经能正常启动。
 
-## 9. Nginx 反向代理示例
+## 10. Nginx 反向代理示例
 
 ```nginx
 server {
@@ -262,9 +283,9 @@ server {
 certbot --nginx -d your-domain.com
 ```
 
-## 10. 常见问题
+## 11. 常见问题
 
-### 10.1 应用连接不上 MySQL / Redis
+### 11.1 应用连接不上 MySQL / Redis
 
 先检查应用、MySQL、Redis 是否在同一个 Docker 网络：
 
@@ -286,7 +307,7 @@ SQL_DSN=newapi:password@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&lo
 REDIS_CONN_STRING=redis://:password@redis:6379/0
 ```
 
-### 10.2 登录状态异常或多节点状态不一致
+### 11.2 登录状态异常或多节点状态不一致
 
 固定并保管好：
 
@@ -297,7 +318,7 @@ CRYPTO_SECRET=固定随机字符串
 
 不要每次重启生成新值。后续扩容多个 `new-api` 容器时，所有节点必须使用相同的 `SESSION_SECRET` 和 `CRYPTO_SECRET`。
 
-### 10.3 挂载目录无权限
+### 11.3 挂载目录无权限
 
 确认目录归属：
 
@@ -305,27 +326,61 @@ CRYPTO_SECRET=固定随机字符串
 sudo chown -R 1000:1000 /opt/new-api/data /opt/new-api/logs
 ```
 
-然后重启应用：
+然后重启应用容器：
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d
+docker restart new-api
 ```
 
-## 11. 升级
+## 12. 升级
+
+升级前建议备份 MySQL 数据库和 `/opt/new-api/data`、`/opt/new-api/logs`。
 
 源码构建部署时：
 
 ```bash
-cd /opt/new-api
+cd /path/to/new-api
 git pull
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+docker build -t new-api:prod .
+docker rm -f new-api
+docker run -d \
+  --name new-api \
+  --restart unless-stopped \
+  --network new-api-prod \
+  --env-file /opt/new-api/.env.production \
+  -p 127.0.0.1:3000:3000 \
+  -v /opt/new-api/data:/data \
+  -v /opt/new-api/logs:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  new-api:prod \
+  --log-dir /app/logs
 ```
 
-镜像部署时：
+公开镜像部署时：
 
 ```bash
 docker pull calciumion/new-api:latest
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+docker rm -f new-api
+docker run -d \
+  --name new-api \
+  --restart unless-stopped \
+  --network new-api-prod \
+  --env-file /opt/new-api/.env.production \
+  -p 127.0.0.1:3000:3000 \
+  -v /opt/new-api/data:/data \
+  -v /opt/new-api/logs:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  calciumion/new-api:latest \
+  --log-dir /app/logs
 ```
 
-升级前建议备份 MySQL 数据库和 `/opt/new-api/data`、`/opt/new-api/logs`。
+升级后检查日志和健康状态：
+
+```bash
+docker logs --tail=100 new-api
+curl http://127.0.0.1:3000/api/status
+```
