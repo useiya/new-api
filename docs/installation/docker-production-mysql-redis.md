@@ -159,26 +159,21 @@ openssl rand -base64 48
 
 分别填入 `SESSION_SECRET` 和 `CRYPTO_SECRET`。两个值不要相同，也不要提交到 Git 仓库。
 
-## 7. 构建或选择镜像
+## 7. 拉取镜像
 
-本文不使用 `docker-compose`，只使用 Docker 原生命令部署。
-
-如果服务器上有当前项目源码，推荐先在源码根目录构建生产镜像：
-
-```bash
-cd /path/to/new-api
-docker build -t new-api:prod .
-```
-
-如果使用公开镜像，可以跳过构建步骤，后续命令中的镜像名改为：
+本文不使用 `docker-compose`，只使用 Docker 原生命令部署。应用镜像使用：
 
 ```bash
 ghcr.io/useiya/new-api:latest
 ```
 
-> 如果本地源码包含尚未进入公开镜像的修复，优先使用 `docker build -t new-api:prod .` 从当前源码构建。
+拉取镜像：
 
-## 8. 使用 docker run 启动
+```bash
+docker pull ghcr.io/useiya/new-api:latest
+```
+
+## 8. 使用 docker run 启动单实例
 
 先确认部署目录存在：
 
@@ -193,25 +188,7 @@ sudo chown -R 1000:1000 /opt/app/new-api/data /opt/app/new-api/logs
 docker rm -f new-api 2>/dev/null || true
 ```
 
-使用本地构建镜像启动：
-
-```bash
-docker run -d \
-  --name new-api \
-  --restart unless-stopped \
-  --network 1panel-network \
-  --env-file /opt/app/new-api/.env.production \
-  -p 127.0.0.1:3000:3000 \
-  -v /opt/app/new-api/data:/data \
-  -v /opt/app/new-api/logs:/app/logs \
-  --init \
-  --security-opt no-new-privileges:true \
-  --cap-drop ALL \
-  new-api:prod \
-  --log-dir /app/logs
-```
-
-如果使用公开镜像，把最后的 `new-api:prod` 换成 `ghcr.io/useiya/new-api:latest`：
+启动单实例：
 
 ```bash
 docker run -d \
@@ -296,7 +273,7 @@ docker run -d \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
-  new-api:prod \
+  ghcr.io/useiya/new-api:latest \
   --log-dir /app/logs
 ```
 
@@ -316,11 +293,9 @@ docker run -d \
   --init \
   --security-opt no-new-privileges:true \
   --cap-drop ALL \
-  new-api:prod \
+  ghcr.io/useiya/new-api:latest \
   --log-dir /app/logs
 ```
-
-如果使用公开镜像，把命令中的 `new-api:prod` 换成 `ghcr.io/useiya/new-api:latest`。
 
 ### 10.3 多实例验证
 
@@ -457,29 +432,7 @@ docker restart new-api
 
 升级前建议备份 MySQL 数据库和 `/opt/app/new-api/data`、`/opt/app/new-api/logs`。
 
-源码构建部署时：
-
-```bash
-cd /path/to/new-api
-git pull
-docker build -t new-api:prod .
-docker rm -f new-api
-docker run -d \
-  --name new-api \
-  --restart unless-stopped \
-  --network 1panel-network \
-  --env-file /opt/app/new-api/.env.production \
-  -p 127.0.0.1:3000:3000 \
-  -v /opt/app/new-api/data:/data \
-  -v /opt/app/new-api/logs:/app/logs \
-  --init \
-  --security-opt no-new-privileges:true \
-  --cap-drop ALL \
-  new-api:prod \
-  --log-dir /app/logs
-```
-
-公开镜像部署时：
+单实例升级：
 
 ```bash
 docker pull ghcr.io/useiya/new-api:latest
@@ -499,15 +452,53 @@ docker run -d \
   --log-dir /app/logs
 ```
 
+多实例升级：
+
+```bash
+docker pull ghcr.io/useiya/new-api:latest
+docker rm -f new-api-1 new-api-2
+
+docker run -d \
+  --name new-api-1 \
+  --restart unless-stopped \
+  --network 1panel-network \
+  --env-file /opt/app/new-api/.env.production \
+  -e NODE_TYPE=master \
+  -e NODE_NAME=new-api-node-1 \
+  -p 127.0.0.1:3001:3000 \
+  -v /opt/app/new-api/data/node-1:/data \
+  -v /opt/app/new-api/logs/node-1:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  ghcr.io/useiya/new-api:latest \
+  --log-dir /app/logs
+
+docker run -d \
+  --name new-api-2 \
+  --restart unless-stopped \
+  --network 1panel-network \
+  --env-file /opt/app/new-api/.env.production \
+  -e NODE_TYPE=slave \
+  -e NODE_NAME=new-api-node-2 \
+  -p 127.0.0.1:3002:3000 \
+  -v /opt/app/new-api/data/node-2:/data \
+  -v /opt/app/new-api/logs/node-2:/app/logs \
+  --init \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  ghcr.io/useiya/new-api:latest \
+  --log-dir /app/logs
+```
+
 升级后检查日志和健康状态：
 
 ```bash
 docker logs --tail=100 new-api
 curl http://127.0.0.1:3000/api/status
-```
 
-多实例升级时，先完成 `git pull && docker build -t new-api:prod .` 或 `docker pull ghcr.io/useiya/new-api:latest`，再删除旧实例并按第 10.2 节重新启动多个实例：
-
-```bash
-docker rm -f new-api-1 new-api-2
+docker logs --tail=100 new-api-1
+docker logs --tail=100 new-api-2
+curl http://127.0.0.1:3001/api/status
+curl http://127.0.0.1:3002/api/status
 ```
