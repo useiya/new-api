@@ -122,7 +122,6 @@ TZ=Asia/Shanghai
 SESSION_SECRET=请替换为openssl生成的随机字符串
 CRYPTO_SECRET=请替换为另一个openssl生成的随机字符串
 
-CORS_ALLOW_ORIGINS=https://your-domain.com
 
 SQL_DSN=newapi:请替换为MySQL强密码@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Local
 REDIS_CONN_STRING=redis://:请替换为Redis强密码@redis:6379/0
