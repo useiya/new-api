@@ -137,6 +137,7 @@ REDIS_CONN_STRING=redis://:请替换为Redis强密码@redis:6379/0
 ERROR_LOG_ENABLED=true
 BATCH_UPDATE_ENABLED=true
 SYNC_FREQUENCY=60
+NODE_TYPE=master
 NODE_NAME=new-api-node-1
 
 TLS_INSECURE_SKIP_VERIFY=false
@@ -287,6 +288,7 @@ docker run -d \
   --restart unless-stopped \
   --network 1panel-network \
   --env-file /opt/app/new-api/.env.production \
+  -e NODE_TYPE=master \
   -e NODE_NAME=new-api-node-1 \
   -p 127.0.0.1:3001:3000 \
   -v /opt/app/new-api/data/node-1:/data \
@@ -306,6 +308,7 @@ docker run -d \
   --restart unless-stopped \
   --network 1panel-network \
   --env-file /opt/app/new-api/.env.production \
+  -e NODE_TYPE=slave \
   -e NODE_NAME=new-api-node-2 \
   -p 127.0.0.1:3002:3000 \
   -v /opt/app/new-api/data/node-2:/data \
@@ -361,7 +364,10 @@ server {
 ### 10.5 多实例注意事项
 
 - 所有实例必须使用相同的 `SQL_DSN`、`REDIS_CONN_STRING`、`SESSION_SECRET`、`CRYPTO_SECRET`。
-- 每个实例建议设置不同的 `NODE_NAME`，方便审计日志和系统实例页识别节点。
+- 只能有一个实例设置 `NODE_TYPE=master`；其他实例设置 `NODE_TYPE=slave`。不设置 `NODE_TYPE` 时默认按 master 运行。
+- 每个实例必须设置不同的 `NODE_NAME`，方便审计日志和系统实例页识别节点。
+- 如果多个实例共用同一个 `.env.production`，建议把 `NODE_TYPE` 和 `NODE_NAME` 作为 `docker run -e` 参数逐个实例覆盖，避免所有实例拿到同一个节点身份。
+- `BATCH_UPDATE_ENABLED=true` 可用于多实例，但每个实例会在本进程内短暂攒批后写入数据库；如果更重视计费/额度的崩溃一致性，可改为 `BATCH_UPDATE_ENABLED=false`。
 - 每个实例使用不同宿主机端口，例如 `3001`、`3002`。
 - 每个实例使用独立 `/data` 和 `/app/logs` 挂载目录，避免文件写入互相覆盖。
 - 反向代理负责把公网流量分发到多个本地端口。
