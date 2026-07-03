@@ -1,0 +1,331 @@
+# Docker 生产部署 new-api（复用已有 MySQL / Redis）
+
+本文适用于只部署 `new-api` 应用容器，MySQL 和 Redis 已经作为 Docker 容器运行的生产环境。目标是让应用容器通过 Docker 内部网络访问 MySQL / Redis，由宿主机上的 Nginx、Caddy 或其他网关提供 HTTPS 反向代理。
+
+## 1. 部署架构
+
+```text
+公网
+  ↓
+HTTPS 反向代理（Nginx / Caddy / 宝塔等）
+  ↓
+new-api 容器：内部监听 3000
+  ↓
+MySQL 容器
+Redis 容器
+```
+
+生产环境建议：
+
+- `new-api` 端口只绑定到宿主机 `127.0.0.1`，不要直接暴露到公网。
+- MySQL / Redis 不对公网开放端口。
+- `new-api`、MySQL、Redis 加入同一个 Docker network。
+- 使用独立 `.env.production` 管理生产配置。
+- 使用 Redis 时必须设置 `CRYPTO_SECRET`，多节点或后续扩容时必须固定 `SESSION_SECRET`。
+
+## 2. 前置假设
+
+本文示例假设已有容器名称如下：
+
+- MySQL 容器名：`mysql`
+- Redis 容器名：`redis`
+- 应用容器名：`new-api`
+- Docker 网络名：`new-api-prod`
+- 应用访问域名：`https://your-domain.com`
+
+如果你的容器名不同，请把示例中的 `mysql`、`redis` 替换为实际容器名或网络别名。
+
+## 3. 创建并连接 Docker 网络
+
+创建生产网络：
+
+```bash
+docker network create new-api-prod
+```
+
+把已有 MySQL 和 Redis 容器接入该网络：
+
+```bash
+docker network connect new-api-prod mysql
+docker network connect new-api-prod redis
+```
+
+如果提示容器已经在网络中，可以忽略。检查网络：
+
+```bash
+docker inspect mysql --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+docker inspect redis --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+```
+
+> 注意：应用容器内的 `localhost` 指向应用容器自己，不是宿主机，也不是 MySQL / Redis 容器。`SQL_DSN` 应使用 `mysql:3306`，`REDIS_CONN_STRING` 应使用 `redis:6379`。
+
+## 4. 初始化 MySQL 数据库
+
+进入 MySQL 容器：
+
+```bash
+docker exec -it mysql mysql -uroot -p
+```
+
+创建生产数据库和专用用户：
+
+```sql
+CREATE DATABASE IF NOT EXISTS `newapi`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+CREATE USER IF NOT EXISTS 'newapi'@'%' IDENTIFIED BY '请替换为强密码';
+GRANT ALL PRIVILEGES ON `newapi`.* TO 'newapi'@'%';
+FLUSH PRIVILEGES;
+```
+
+Redis 可用性检查示例：
+
+```bash
+docker exec -it redis redis-cli -a 'Redis强密码' ping
+```
+
+返回 `PONG` 表示 Redis 可用。
+
+## 5. 准备目录
+
+建议部署目录：
+
+```text
+/opt/new-api/
+├── docker-compose.prod.yml
+├── .env.production
+├── data/
+└── logs/
+```
+
+创建目录并设置权限：
+
+```bash
+mkdir -p /opt/new-api/data /opt/new-api/logs
+cd /opt/new-api
+sudo chown -R 1000:1000 data logs
+```
+
+官方 Dockerfile 中应用运行用户 UID/GID 为 `1000:1000`，因此挂载目录建议授予该用户写入权限。
+
+## 6. 生产环境变量
+
+创建 `/opt/new-api/.env.production`：
+
+```env
+ENVIRONMENT=production
+GIN_MODE=release
+DEBUG=false
+TZ=Asia/Shanghai
+
+SESSION_SECRET=请替换为openssl生成的随机字符串
+CRYPTO_SECRET=请替换为另一个openssl生成的随机字符串
+
+CORS_ALLOW_ORIGINS=https://your-domain.com
+
+SQL_DSN=newapi:请替换为MySQL强密码@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Local
+REDIS_CONN_STRING=redis://:请替换为Redis强密码@redis:6379/0
+
+ERROR_LOG_ENABLED=true
+BATCH_UPDATE_ENABLED=true
+SYNC_FREQUENCY=60
+NODE_NAME=new-api-node-1
+
+TLS_INSECURE_SKIP_VERIFY=false
+ENABLE_PPROF=false
+
+STREAMING_TIMEOUT=300
+MAX_REQUEST_BODY_MB=32
+STREAM_SCANNER_MAX_BUFFER_MB=64
+MAX_FILE_DOWNLOAD_MB=32
+ANONYMOUS_REQUEST_BODY_LIMIT_KB=256
+```
+
+生成密钥：
+
+```bash
+openssl rand -base64 48
+openssl rand -base64 48
+```
+
+分别填入 `SESSION_SECRET` 和 `CRYPTO_SECRET`。两个值不要相同，也不要提交到 Git 仓库。
+
+## 7. Docker Compose 配置
+
+如果需要使用当前源码构建镜像，把 `docker-compose.prod.yml` 放在项目源码根目录：
+
+```yaml
+services:
+  new-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: new-api:prod
+    container_name: new-api
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    command: ["--log-dir", "/app/logs"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/data
+      - ./logs:/app/logs
+    networks:
+      - new-api-prod
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -o '\"success\":\\s*true' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+networks:
+  new-api-prod:
+    external: true
+    name: new-api-prod
+```
+
+如果使用已经构建好的镜像，把 `build` 替换为 `image` 即可：
+
+```yaml
+services:
+  new-api:
+    image: calciumion/new-api:latest
+```
+
+> 如果本地源码包含尚未进入公开镜像的修复，优先使用 `build` 方式从当前源码构建。
+
+## 8. 启动和验证
+
+源码构建并启动：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+查看容器状态：
+
+```bash
+docker ps --filter name=new-api
+```
+
+查看日志：
+
+```bash
+docker compose -f docker-compose.prod.yml logs -f new-api
+```
+
+检查健康状态：
+
+```bash
+curl http://127.0.0.1:3000/api/status
+```
+
+如果返回成功状态，说明应用已经能正常启动。
+
+## 9. Nginx 反向代理示例
+
+```nginx
+server {
+    listen 80;
+    server_name your-domain.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+生产环境应继续配置 HTTPS，例如使用 Certbot：
+
+```bash
+certbot --nginx -d your-domain.com
+```
+
+## 10. 常见问题
+
+### 10.1 应用连接不上 MySQL / Redis
+
+先检查应用、MySQL、Redis 是否在同一个 Docker 网络：
+
+```bash
+docker inspect new-api --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+docker inspect mysql --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+docker inspect redis --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+```
+
+再确认环境变量不要使用 `localhost`：
+
+```env
+# 错误：localhost 指向应用容器自己
+SQL_DSN=newapi:password@tcp(localhost:3306)/newapi
+REDIS_CONN_STRING=redis://:password@localhost:6379/0
+
+# 正确：使用容器名或网络别名
+SQL_DSN=newapi:password@tcp(mysql:3306)/newapi?charset=utf8mb4&parseTime=True&loc=Local
+REDIS_CONN_STRING=redis://:password@redis:6379/0
+```
+
+### 10.2 登录状态异常或多节点状态不一致
+
+固定并保管好：
+
+```env
+SESSION_SECRET=固定随机字符串
+CRYPTO_SECRET=固定随机字符串
+```
+
+不要每次重启生成新值。后续扩容多个 `new-api` 容器时，所有节点必须使用相同的 `SESSION_SECRET` 和 `CRYPTO_SECRET`。
+
+### 10.3 挂载目录无权限
+
+确认目录归属：
+
+```bash
+sudo chown -R 1000:1000 /opt/new-api/data /opt/new-api/logs
+```
+
+然后重启应用：
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+```
+
+## 11. 升级
+
+源码构建部署时：
+
+```bash
+cd /opt/new-api
+git pull
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+镜像部署时：
+
+```bash
+docker pull calciumion/new-api:latest
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+```
+
+升级前建议备份 MySQL 数据库和 `/opt/new-api/data`、`/opt/new-api/logs`。
