@@ -121,7 +121,6 @@ const OVERVIEW_TIME_RANGE_PRESETS: {
   value: OverviewTimeRangePreset
   labelKey: string
 }[] = [
-  { value: '24h', labelKey: '24 Hours' },
   { value: 'today', labelKey: 'Today' },
   { value: '7d', labelKey: '7 Days' },
   { value: '14d', labelKey: '14 Days' },
@@ -382,9 +381,9 @@ function RequestPreview(props: {
           <span className='bg-success size-2 rounded-full' />
         </div>
         <div className='flex flex-col gap-1 overflow-hidden'>
-          {previewLines.map((line, index) => (
+          {previewLines.map((line) => (
             <code
-              key={`${line}-${index}`}
+              key={line}
               className='text-muted-foreground truncate'
               title={line}
             >
@@ -477,7 +476,7 @@ export function OverviewDashboard() {
     boolean | null
   >(() => getSavedSetupGuideExpanded())
   const [timeRangePreset, setTimeRangePreset] =
-    useState<OverviewTimeRangePreset>('24h')
+    useState<OverviewTimeRangePreset>('today')
 
   const requestCount = Number(user?.request_count ?? 0)
   const remainQuota = Number(user?.quota ?? 0)

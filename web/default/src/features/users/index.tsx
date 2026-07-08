@@ -58,6 +58,7 @@ function UsersContent() {
             open={open === 'quota'}
             onOpenChange={(isOpen) => !isOpen && setOpen(null)}
             userId={currentRow.id}
+            username={currentRow.username}
             currentQuota={currentRow.quota}
             onSuccess={() => {
               setOpen(null)

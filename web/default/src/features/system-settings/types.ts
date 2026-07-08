@@ -326,6 +326,7 @@ export type ModelSettings = {
   GroupGroupRatio: string
   AutoGroups: string
   DefaultUseAutoGroup: boolean
+  'group_ratio_setting.group_notes': string
   'group_ratio_setting.group_special_usable_group': string
   RetryTimes: number
   ChannelDisableThreshold: string
@@ -380,6 +381,7 @@ export type BillingSettings = {
   GroupGroupRatio: string
   AutoGroups: string
   DefaultUseAutoGroup: boolean
+  'group_ratio_setting.group_notes': string
   'group_ratio_setting.group_special_usable_group': string
   PayAddress: string
   EpayId: string
@@ -435,7 +437,6 @@ export type BillingSettings = {
 export type OperationsSettings = {
   RetryTimes: number
   MaxChannelAttempts: number
-  UserMaxConcurrentRequests: number
   RelayRateLimitEnabled: boolean
   RelayPreAuthRateLimitNum: number
   RelayPreAuthRateLimitDuration: number

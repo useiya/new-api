@@ -36,7 +36,7 @@ import { StatCard } from '../ui/stat-card'
 
 const SUMMARY_SPARKLINE_BUCKETS = 12
 
-export type OverviewTimeRangePreset = '24h' | 'today' | '7d' | '14d' | '30d'
+export type OverviewTimeRangePreset = 'today' | '7d' | '14d' | '30d'
 
 type SummarySparklineKey = 'balance' | 'usage' | 'requests'
 
@@ -144,27 +144,22 @@ function computeSummaryTimeRange(preset: OverviewTimeRangePreset): {
     return computeTimeRange(1, undefined, undefined, true)
   }
 
-  const daysByPreset: Record<
-    Exclude<OverviewTimeRangePreset, 'today'>,
-    number
-  > = {
-    '24h': 1,
-    '7d': 7,
-    '14d': 14,
-    '30d': 30,
-  }
+  const daysByPreset: Record<Exclude<OverviewTimeRangePreset, 'today'>, number> =
+    {
+      '7d': 7,
+      '14d': 14,
+      '30d': 30,
+    }
 
   return computeTimeRange(daysByPreset[preset])
 }
 
-export function SummaryCards(props: {
-  timeRangePreset?: OverviewTimeRangePreset
-}) {
+export function SummaryCards(props: { timeRangePreset?: OverviewTimeRangePreset }) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
   const { status, loading } = useStatus()
 
-  const activePreset = props.timeRangePreset ?? '24h'
+  const activePreset = props.timeRangePreset ?? 'today'
   const summaryTimeRange = useMemo(
     () => computeSummaryTimeRange(activePreset),
     [activePreset]
@@ -238,6 +233,20 @@ export function SummaryCards(props: {
   const runwayDays = getRunwayDays(remainQuota, recentUsage)
 
   const todayUsageDisplay = formatQuota(recentUsage)
+  let runwayLabel: string
+  if (runwayDays !== null) {
+    if (runwayDays < 1) {
+      runwayLabel = t('Less than 1 day left')
+    } else if (runwayDays > 999) {
+      runwayLabel = `999+ ${t('days')}`
+    } else {
+      runwayLabel = `~${formatNumber(Math.floor(runwayDays))} ${t('days')}`
+    }
+  } else if (remainQuota <= 0) {
+    runwayLabel = t('Balance depleted')
+  } else {
+    runwayLabel = t('No recent usage')
+  }
 
   const items = useSummaryCardsConfig({
     ...summaryValues,
@@ -322,7 +331,7 @@ export function SummaryCards(props: {
               <div className='bg-background/60 rounded-lg px-2.5 py-2'>
                 <div className='text-muted-foreground flex items-center gap-1 text-[11px] leading-none font-medium'>
                   <Flame className='size-3 shrink-0' aria-hidden='true' />
-                  <span className='truncate'>{t('Last 24h usage')}</span>
+                  <span className='truncate'>{t('Today usage')}</span>
                 </div>
                 <div className='text-foreground mt-1.5 truncate text-xs font-semibold tabular-nums'>
                   {formatQuota(recentUsage)}
@@ -350,15 +359,7 @@ export function SummaryCards(props: {
                     healthLevel === 'caution' && 'text-warning'
                   )}
                 >
-                  {runwayDays !== null
-                    ? runwayDays < 1
-                      ? t('Less than 1 day left')
-                      : runwayDays > 999
-                        ? `999+ ${t('days')}`
-                        : `~${formatNumber(Math.floor(runwayDays))} ${t('days')}`
-                    : remainQuota <= 0
-                      ? t('Balance depleted')
-                      : t('No recent usage')}
+                  {runwayLabel}
                 </div>
               </div>
             </div>

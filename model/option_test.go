@@ -41,32 +41,11 @@ func TestUpdateOptionRejectsInvalidTopupGroupRatioWithoutPersistingOrMutating(t 
 	require.Equal(t, validValue, getOptionMapValueForTest("TopupGroupRatio"))
 }
 
-func TestUpdateOptionBatchUpdateEnabledUpdatesRuntimeState(t *testing.T) {
-	require.NoError(t, DB.AutoMigrate(&Option{}))
-	require.NoError(t, DB.Where("key = ?", "BatchUpdateEnabled").Delete(&Option{}).Error)
-
-	originalRuntime := common.BatchUpdateEnabled
-	originalOptionMap := common.OptionMap
-	common.OptionMapRWMutex.Lock()
-	common.OptionMap = map[string]string{}
-	common.OptionMapRWMutex.Unlock()
-	t.Cleanup(func() {
-		common.BatchUpdateEnabled = originalRuntime
-		common.OptionMapRWMutex.Lock()
-		common.OptionMap = originalOptionMap
-		common.OptionMapRWMutex.Unlock()
-		_ = DB.Where("key = ?", "BatchUpdateEnabled").Delete(&Option{}).Error
-	})
-
-	require.NoError(t, UpdateOption("BatchUpdateEnabled", "true"))
-	require.True(t, common.BatchUpdateEnabled)
-	require.Equal(t, "true", getOptionValueForTest(t, "BatchUpdateEnabled"))
-	require.Equal(t, "true", getOptionMapValueForTest("BatchUpdateEnabled"))
-
-	require.NoError(t, UpdateOption("BatchUpdateEnabled", "false"))
-	require.False(t, common.BatchUpdateEnabled)
-	require.Equal(t, "false", getOptionValueForTest(t, "BatchUpdateEnabled"))
-	require.Equal(t, "false", getOptionMapValueForTest("BatchUpdateEnabled"))
+func TestValidateOptionBeforePersistRejectsInvalidGroupNotes(t *testing.T) {
+	require.NoError(t, validateOptionBeforePersist("group_ratio_setting.group_notes", `{}`))
+	require.NoError(t, validateOptionBeforePersist("group_ratio_setting.group_notes", `{"vip":"大客户"}`))
+	require.Error(t, validateOptionBeforePersist("group_ratio_setting.group_notes", `{"vip":1}`))
+	require.Error(t, validateOptionBeforePersist("group_ratio_setting.group_notes", `{"vip":`))
 }
 
 func getOptionValueForTest(t *testing.T, key string) string {

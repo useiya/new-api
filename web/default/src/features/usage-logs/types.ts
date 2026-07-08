@@ -50,9 +50,9 @@ export interface CommonLogFilters extends CommonFilters {
   model?: string
   token?: string
   group?: string
+  userId?: string
   username?: string
   requestId?: string
-  upstreamRequestId?: string
 }
 
 /**
@@ -283,15 +283,16 @@ export interface GetLogsParams {
   type?: number
   exclude_type?: number
   request_mode?: 'request' | 'non_request'
+  user_id?: number
   username?: string
   token_name?: string
   model_name?: string
+  model_name_not_like?: string
   start_timestamp?: number
   end_timestamp?: number
   channel?: number
   group?: string
   request_id?: string
-  upstream_request_id?: string
 }
 
 export interface GetLogsResponse {
@@ -308,15 +309,16 @@ export interface GetLogsResponse {
 export interface GetLogStatsParams {
   type?: number
   request_mode?: 'request' | 'non_request'
+  user_id?: number
   username?: string
   token_name?: string
   model_name?: string
+  model_name_not_like?: string
   start_timestamp?: number
   end_timestamp?: number
   channel?: number
   group?: string
   request_id?: string
-  upstream_request_id?: string
 }
 
 export interface GetLogStatsResponse {

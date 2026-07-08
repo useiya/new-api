@@ -29,7 +29,6 @@ import {
 const defaultOperationsSettings: OperationsSettings = {
   RetryTimes: 0,
   MaxChannelAttempts: 3,
-  UserMaxConcurrentRequests: 0,
   RelayRateLimitEnabled: true,
   RelayPreAuthRateLimitNum: 120,
   RelayPreAuthRateLimitDuration: 60,

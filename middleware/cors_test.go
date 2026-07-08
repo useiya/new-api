@@ -3,62 +3,99 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestCORSProductionWithoutWhitelistDisablesCrossOrigin(t *testing.T) {
-	t.Setenv("ENVIRONMENT", "production")
-	t.Setenv("CORS_ALLOW_ORIGINS", "")
+func TestCORSDisabledWithoutConfiguration(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	setCorsEnv(t, "", "")
 
 	router := gin.New()
 	router.Use(CORS())
-	router.GET("/ping", func(c *gin.Context) {
-		c.String(http.StatusOK, "pong")
+	router.GET("/test", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
 	})
 
-	sameOrigin := httptest.NewRequest(http.MethodGet, "/ping", nil)
-	sameOrigin.Host = "example.com"
-	sameOrigin.Header.Set("Origin", "https://example.com")
-	sameRecorder := httptest.NewRecorder()
-	router.ServeHTTP(sameRecorder, sameOrigin)
-	if sameRecorder.Code != http.StatusOK {
-		t.Fatalf("same-origin request status = %d, want %d", sameRecorder.Code, http.StatusOK)
-	}
-
-	crossOrigin := httptest.NewRequest(http.MethodGet, "/ping", nil)
-	crossOrigin.Host = "example.com"
-	crossOrigin.Header.Set("Origin", "https://evil.example")
-	crossRecorder := httptest.NewRecorder()
-	router.ServeHTTP(crossRecorder, crossOrigin)
-	if crossRecorder.Code != http.StatusForbidden {
-		t.Fatalf("cross-origin request status = %d, want %d", crossRecorder.Code, http.StatusForbidden)
-	}
-}
-
-func TestCORSDevelopmentWithoutWhitelistAllowsCrossOrigin(t *testing.T) {
-	t.Setenv("ENVIRONMENT", "local")
-	t.Setenv("CORS_ALLOW_ORIGINS", "")
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(CORS())
-	router.GET("/ping", func(c *gin.Context) {
-		c.String(http.StatusOK, "pong")
-	})
-
-	request := httptest.NewRequest(http.MethodGet, "/ping", nil)
-	request.Host = "example.com"
-	request.Header.Set("Origin", "https://dev.example")
 	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/test", nil)
+	request.Header.Set("Origin", "https://example.com")
 	router.ServeHTTP(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("development cross-origin request status = %d, want %d", recorder.Code, http.StatusOK)
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+	assert.Empty(t, recorder.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func TestCORSWhitelistModeAllowsConfiguredOrigin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setCorsEnv(t, "https://example.com,https://admin.example.com", "")
+
+	router := gin.New()
+	router.Use(CORS())
+	router.GET("/test", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/test", nil)
+	request.Header.Set("Origin", "https://admin.example.com")
+	router.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+	assert.Equal(t, "https://admin.example.com", recorder.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func TestCORSAllowAllOriginsMode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setCorsEnv(t, "", "true")
+
+	router := gin.New()
+	router.Use(CORS())
+	router.GET("/test", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/test", nil)
+	request.Header.Set("Origin", "https://example.com")
+	router.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+	assert.NotEmpty(t, recorder.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func setCorsEnv(t *testing.T, origins string, allowAll string) {
+	t.Helper()
+	previousOrigins, hasOrigins := os.LookupEnv("CORS_ALLOW_ORIGINS")
+	previousAllowAll, hasAllowAll := os.LookupEnv("CORS_ALLOW_ALL_ORIGINS")
+
+	if origins == "" {
+		require.NoError(t, os.Unsetenv("CORS_ALLOW_ORIGINS"))
+	} else {
+		require.NoError(t, os.Setenv("CORS_ALLOW_ORIGINS", origins))
 	}
-	if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Fatalf("Access-Control-Allow-Origin = %q, want *", got)
+
+	if allowAll == "" {
+		require.NoError(t, os.Unsetenv("CORS_ALLOW_ALL_ORIGINS"))
+	} else {
+		require.NoError(t, os.Setenv("CORS_ALLOW_ALL_ORIGINS", allowAll))
 	}
+
+	t.Cleanup(func() {
+		if hasOrigins {
+			_ = os.Setenv("CORS_ALLOW_ORIGINS", previousOrigins)
+		} else {
+			_ = os.Unsetenv("CORS_ALLOW_ORIGINS")
+		}
+
+		if hasAllowAll {
+			_ = os.Setenv("CORS_ALLOW_ALL_ORIGINS", previousAllowAll)
+		} else {
+			_ = os.Unsetenv("CORS_ALLOW_ALL_ORIGINS")
+		}
+	})
 }

@@ -2,14 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -72,6 +76,8 @@ func main() {
 		if err != nil {
 			common.FatalLog("failed to close database: " + err.Error())
 		}
+		// 关闭 GeoIP 数据库
+		middleware.CloseGeoIP()
 	}()
 
 	if common.RedisEnabled {
@@ -185,6 +191,16 @@ func main() {
 		return
 	}
 
+	// 初始化 GeoIP 数据库
+	if constant.GeoFilterEnabled {
+		err = middleware.InitGeoIP(constant.GeoIPDatabasePath)
+		if err != nil {
+			common.SysLog(fmt.Sprintf("Warning: Failed to initialize GeoIP database: %v", err))
+			common.SysLog("GeoIP filtering will be disabled")
+			constant.GeoFilterEnabled = false
+		}
+	}
+
 	server.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
 		common.SysLog(fmt.Sprintf("panic detected: %v", err))
 		common.SysLog(fmt.Sprintf("stacktrace from panic: %s", string(debug.Stack())))
@@ -204,6 +220,7 @@ func main() {
 	server.Use(middleware.PoweredBy())
 	server.Use(middleware.I18n())
 	middleware.SetUpLogger(server)
+	server.Use(middleware.GracefulShutdown(nil))
 	// Initialize session store
 	store := cookie.NewStore([]byte(common.SessionSecret))
 
@@ -229,14 +246,9 @@ func main() {
 
 	server.Use(sessions.Sessions("session", store))
 
-	// 会话超时和并发控制
+	// 会话超时控制
 	server.Use(middleware.SessionActivityCheck())
-	server.Use(middleware.ConcurrentSessionLimit(5)) // 最多 5 个设备同时登录
-	if common.RedisEnabled {
-		common.SysLog("Session timeout configured: 7 days idle, 30 days absolute, max 5 concurrent sessions")
-	} else {
-		common.SysLog("Session timeout configured: 7 days idle, 30 days absolute; concurrent session limit disabled because Redis is not enabled")
-	}
+	common.SysLog("Session timeout configured: 7 days idle, 30 days absolute")
 
 	InjectUmamiAnalytics()
 	InjectGoogleAnalytics()
@@ -269,10 +281,66 @@ func main() {
 		IdleTimeout:       time.Duration(common.GetEnvOrDefault("HTTP_IDLE_TIMEOUT_SECONDS", 60)) * time.Second,
 		MaxHeaderBytes:    common.GetEnvOrDefault("HTTP_MAX_HEADER_BYTES", 1<<20),
 	}
-	err = srv.ListenAndServe()
-	if err != nil {
-		common.FatalLog("failed to start HTTP server: " + err.Error())
+
+	drainWait := time.Duration(common.GetEnvOrDefault("GRACEFUL_SHUTDOWN_DRAIN_WAIT_SECONDS", 8)) * time.Second
+	shutdownTimeout := time.Duration(common.GetEnvOrDefault("GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS", 180)) * time.Second
+
+	serverErrCh := make(chan error, 1)
+	go func() {
+		err := srv.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serverErrCh <- err
+			return
+		}
+		serverErrCh <- nil
+	}()
+
+	signalCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+
+	select {
+	case err = <-serverErrCh:
+		if err != nil {
+			common.FatalLog("failed to start HTTP server: " + err.Error())
+		}
+		return
+	case <-signalCtx.Done():
 	}
+
+	stopSignals()
+	common.DefaultGracefulShutdownManager.BeginDraining()
+	common.SysLog(fmt.Sprintf(
+		"shutdown signal received, entering drain mode (drain_wait=%s, shutdown_timeout=%s, active_requests=%d)",
+		drainWait,
+		shutdownTimeout,
+		common.DefaultGracefulShutdownManager.ActiveRequests(),
+	))
+
+	srv.SetKeepAlivesEnabled(false)
+	if drainWait > 0 {
+		time.Sleep(drainWait)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	err = srv.Shutdown(shutdownCtx)
+	if err != nil {
+		common.SysError("graceful shutdown returned error: " + err.Error())
+	}
+
+	waitErr := common.DefaultGracefulShutdownManager.Wait(shutdownCtx)
+	if waitErr != nil {
+		common.SysError("waiting for in-flight requests timed out: " + waitErr.Error())
+	} else {
+		common.SysLog("all in-flight requests completed")
+	}
+
+	err = <-serverErrCh
+	if err != nil {
+		common.SysError("HTTP server exited with error: " + err.Error())
+	}
+	common.SysLog("HTTP server stopped")
 }
 
 func configureTrustedProxies(server *gin.Engine) error {

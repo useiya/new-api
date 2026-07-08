@@ -83,9 +83,6 @@ func GetDashboardStats(ctx context.Context, useCache bool) (*dto.DashboardStats,
 		}
 	}
 
-	// 计算衍生数据
-	stats.RemainingQuota = stats.TotalQuota - stats.UsedQuota
-
 	// 缓存结果（5 秒）
 	if common.RedisEnabled {
 		_ = cacheDashboardStats(ctx, stats, 5*time.Second)
@@ -121,9 +118,9 @@ func fetchUserStats(stats *dto.DashboardStats) error {
 	query := `
 		SELECT COUNT(DISTINCT user_id)
 		FROM logs
-		WHERE created_at >= ? AND type = 1
+		WHERE created_at >= ? AND type = ?
 	`
-	model.LOG_DB.Raw(query, todayStart).Scan(&activeUsers)
+	model.LOG_DB.Raw(query, todayStart, model.LogTypeConsume).Scan(&activeUsers)
 	stats.ActiveUsers = activeUsers
 
 	return nil
@@ -157,7 +154,7 @@ func fetchRequestStats(stats *dto.DashboardStats) error {
 	var total int64
 
 	// 累计请求数
-	model.LOG_DB.Model(&model.Log{}).Where("type = ?", 1).Count(&total)
+	model.LOG_DB.Model(&model.Log{}).Where("type = ?", model.LogTypeConsume).Count(&total)
 	stats.TotalRequests = total
 
 	// 今日请求数
@@ -165,14 +162,12 @@ func fetchRequestStats(stats *dto.DashboardStats) error {
 	var todayReq, successReq int64
 
 	model.LOG_DB.Model(&model.Log{}).
-		Where("type = ? AND created_at >= ?", 1, todayStart).
+		Where("type = ? AND created_at >= ?", model.LogTypeConsume, todayStart).
 		Count(&todayReq)
 	stats.TodayRequests = todayReq
 
-	// 今日成功/失败请求
-	model.LOG_DB.Model(&model.Log{}).
-		Where("type = ? AND created_at >= ? AND (code = 200 OR code = 0)", 1, todayStart).
-		Count(&successReq)
+	// Consume logs are recorded only after successful billing.
+	successReq = todayReq
 	stats.SuccessRequests = successReq
 	stats.FailedRequests = todayReq - successReq
 
@@ -180,7 +175,7 @@ func fetchRequestStats(stats *dto.DashboardStats) error {
 	hourStart := time.Now().Truncate(time.Hour).Unix()
 	var hourlyReq int64
 	model.LOG_DB.Model(&model.Log{}).
-		Where("type = ? AND created_at >= ?", 1, hourStart).
+		Where("type = ? AND created_at >= ?", model.LogTypeConsume, hourStart).
 		Count(&hourlyReq)
 	stats.HourlyRequests = hourlyReq
 
@@ -189,21 +184,22 @@ func fetchRequestStats(stats *dto.DashboardStats) error {
 
 // fetchQuotaStats 额度统计
 func fetchQuotaStats(stats *dto.DashboardStats) error {
-	var totalQuota, usedQuota int64
+	var remainingQuota, usedQuota int64
 
-	// 总额度（所有用户）
-	model.DB.Model(&model.User{}).Select("COALESCE(SUM(quota), 0)").Scan(&totalQuota)
-	stats.TotalQuota = totalQuota
+	// 当前剩余额度（所有用户）
+	model.DB.Model(&model.User{}).Select("COALESCE(SUM(quota), 0)").Scan(&remainingQuota)
+	stats.RemainingQuota = remainingQuota
 
 	// 已使用额度
 	model.DB.Model(&model.User{}).Select("COALESCE(SUM(used_quota), 0)").Scan(&usedQuota)
 	stats.UsedQuota = usedQuota
+	stats.TotalQuota = remainingQuota + usedQuota
 
 	// 今日消耗额度
 	todayStart := time.Now().Truncate(24 * time.Hour).Unix()
 	var todayQuota int64
 	model.LOG_DB.Model(&model.Log{}).
-		Where("type = ? AND created_at >= ?", 1, todayStart).
+		Where("type = ? AND created_at >= ?", model.LogTypeConsume, todayStart).
 		Select("COALESCE(SUM(quota), 0)").
 		Scan(&todayQuota)
 	stats.TodayQuota = todayQuota
@@ -276,13 +272,15 @@ func fetchTopModels(stats *dto.DashboardStats) error {
 			COUNT(*) as request_count,
 			COALESCE(SUM(quota), 0) as quota_used
 		FROM logs
-		WHERE type = 1 AND created_at >= ?
+		WHERE type = ? AND created_at >= ?
 		GROUP BY model_name
 		ORDER BY request_count DESC
 		LIMIT 5
 	`
 
-	model.LOG_DB.Raw(query, todayStart).Scan(&results)
+	if err := model.LOG_DB.Raw(query, model.LogTypeConsume, todayStart).Scan(&results).Error; err != nil {
+		return err
+	}
 
 	stats.TopModels = make([]dto.ModelUsageStats, 0, len(results))
 	for _, r := range results {
@@ -310,19 +308,20 @@ func fetchTopUsers(stats *dto.DashboardStats) error {
 
 	query := `
 		SELECT
-			l.user_id,
-			u.username,
+			user_id,
+			MAX(username) as username,
 			COUNT(*) as request_count,
-			COALESCE(SUM(l.quota), 0) as quota_used
-		FROM logs l
-		LEFT JOIN users u ON l.user_id = u.id
-		WHERE l.type = 1 AND l.created_at >= ?
-		GROUP BY l.user_id, u.username
+			COALESCE(SUM(quota), 0) as quota_used
+		FROM logs
+		WHERE type = ? AND created_at >= ?
+		GROUP BY user_id
 		ORDER BY quota_used DESC
 		LIMIT 10
 	`
 
-	model.LOG_DB.Raw(query, todayStart).Scan(&results)
+	if err := model.LOG_DB.Raw(query, model.LogTypeConsume, todayStart).Scan(&results).Error; err != nil {
+		return err
+	}
 
 	stats.TopUsers = make([]dto.UserUsageStats, 0, len(results))
 	for _, r := range results {

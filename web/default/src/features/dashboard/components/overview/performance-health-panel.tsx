@@ -34,6 +34,7 @@ import type { PerfModelSummary } from '@/features/performance-metrics/types'
 
 const PERFORMANCE_WINDOW_HOURS = 24
 const TOP_MODEL_LIMIT = 6
+const PERFORMANCE_MODEL_SKELETON_KEYS = ['first', 'second', 'third']
 
 type WeightedMetric = 'avg_latency_ms' | 'avg_tps' | 'success_rate'
 
@@ -50,7 +51,7 @@ function simpleAverage(
     total += value
     count++
   }
-  return count > 0 ? total / count : NaN
+  return count > 0 ? total / count : Number.NaN
 }
 
 export function PerformanceHealthPanel() {
@@ -97,9 +98,6 @@ export function PerformanceHealthPanel() {
           aria-hidden='true'
         />
         <h3 className='text-sm font-semibold'>{t('Performance health')}</h3>
-        <span className='text-muted-foreground ml-auto text-xs'>
-          {t('Performance metrics for the last 24 hours')}
-        </span>
       </div>
 
       <div className='space-y-3 p-4 sm:p-5'>
@@ -127,8 +125,8 @@ export function PerformanceHealthPanel() {
 
         {loading ? (
           <div className='space-y-1'>
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className='h-5 w-full rounded' />
+            {PERFORMANCE_MODEL_SKELETON_KEYS.map((key) => (
+              <Skeleton key={key} className='h-5 w-full rounded' />
             ))}
           </div>
         ) : (

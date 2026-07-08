@@ -10,21 +10,35 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func parseLogTypeQuery(c *gin.Context, key string) int {
+	value, exists := c.GetQuery(key)
+	if !exists || value == "" {
+		return model.LogTypeUnset
+	}
+	logType, err := strconv.Atoi(value)
+	if err != nil {
+		return model.LogTypeUnset
+	}
+	return logType
+}
+
 func GetAllLogs(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
-	logType, _ := strconv.Atoi(c.Query("type"))
-	excludeLogType, _ := strconv.Atoi(c.Query("exclude_type"))
+	logType := parseLogTypeQuery(c, "type")
+	excludeLogType := parseLogTypeQuery(c, "exclude_type")
 	requestMode := c.Query("request_mode")
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	userId, _ := strconv.Atoi(c.Query("user_id"))
 	username := c.Query("username")
 	tokenName := c.Query("token_name")
 	modelName := c.Query("model_name")
+	modelNameNotLike := c.Query("model_name_not_like")
 	channel, _ := strconv.Atoi(c.Query("channel"))
 	group := c.Query("group")
 	requestId := c.Query("request_id")
 	upstreamRequestId := c.Query("upstream_request_id")
-	logs, total, err := model.GetAllLogs(logType, excludeLogType, requestMode, startTimestamp, endTimestamp, modelName, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), channel, group, requestId, upstreamRequestId)
+	logs, total, err := model.GetAllLogs(logType, excludeLogType, requestMode, startTimestamp, endTimestamp, modelName, modelNameNotLike, userId, username, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), channel, group, requestId, upstreamRequestId)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -38,17 +52,18 @@ func GetAllLogs(c *gin.Context) {
 func GetUserLogs(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	userId := c.GetInt("id")
-	logType, _ := strconv.Atoi(c.Query("type"))
-	excludeLogType, _ := strconv.Atoi(c.Query("exclude_type"))
+	logType := parseLogTypeQuery(c, "type")
+	excludeLogType := parseLogTypeQuery(c, "exclude_type")
 	requestMode := c.Query("request_mode")
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	tokenName := c.Query("token_name")
 	modelName := c.Query("model_name")
+	modelNameNotLike := c.Query("model_name_not_like")
 	group := c.Query("group")
 	requestId := c.Query("request_id")
 	upstreamRequestId := c.Query("upstream_request_id")
-	logs, total, err := model.GetUserLogs(userId, logType, excludeLogType, requestMode, startTimestamp, endTimestamp, modelName, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), group, requestId, upstreamRequestId)
+	logs, total, err := model.GetUserLogs(userId, logType, excludeLogType, requestMode, startTimestamp, endTimestamp, modelName, modelNameNotLike, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), group, requestId, upstreamRequestId)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -100,16 +115,18 @@ func GetLogByKey(c *gin.Context) {
 }
 
 func GetLogsStat(c *gin.Context) {
-	logType, _ := strconv.Atoi(c.Query("type"))
+	logType := parseLogTypeQuery(c, "type")
 	requestMode := c.Query("request_mode")
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	tokenName := c.Query("token_name")
+	userId, _ := strconv.Atoi(c.Query("user_id"))
 	username := c.Query("username")
 	modelName := c.Query("model_name")
+	modelNameNotLike := c.Query("model_name_not_like")
 	channel, _ := strconv.Atoi(c.Query("channel"))
 	group := c.Query("group")
-	stat, err := model.SumUsedQuota(logType, requestMode, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group)
+	stat, err := model.SumUsedQuota(logType, requestMode, startTimestamp, endTimestamp, modelName, modelNameNotLike, userId, username, tokenName, channel, group)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -128,16 +145,18 @@ func GetLogsStat(c *gin.Context) {
 }
 
 func GetLogsSelfStat(c *gin.Context) {
+	userId := c.GetInt("id")
 	username := c.GetString("username")
-	logType, _ := strconv.Atoi(c.Query("type"))
+	logType := parseLogTypeQuery(c, "type")
 	requestMode := c.Query("request_mode")
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	tokenName := c.Query("token_name")
 	modelName := c.Query("model_name")
+	modelNameNotLike := c.Query("model_name_not_like")
 	channel, _ := strconv.Atoi(c.Query("channel"))
 	group := c.Query("group")
-	quotaNum, err := model.SumUsedQuota(logType, requestMode, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group)
+	quotaNum, err := model.SumUsedQuota(logType, requestMode, startTimestamp, endTimestamp, modelName, modelNameNotLike, userId, username, tokenName, channel, group)
 	if err != nil {
 		common.ApiError(c, err)
 		return

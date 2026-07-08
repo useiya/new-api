@@ -17,19 +17,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import {
-  type OnChangeFn,
-  type ColumnFiltersState,
-  type SortingState,
-  type Row,
+import type {
+  OnChangeFn,
+  ColumnFiltersState,
+  SortingState,
+  Row,
 } from '@tanstack/react-table'
-import { useMediaQuery } from '@/hooks'
 import { useTranslation } from 'react-i18next'
-import { getLobeIcon } from '@/lib/lobe-icon'
-import { cn } from '@/lib/utils'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { Boxes, type LucideIcon } from 'lucide-react'
+
+import {
+  DISABLED_ROW_DESKTOP,
+  DISABLED_ROW_MOBILE,
+  DataTablePage,
+  DataTableViewOptions,
+  useDataTable,
+} from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -40,14 +45,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  DISABLED_ROW_DESKTOP,
-  DISABLED_ROW_MOBILE,
-  DataTablePage,
-  DataTableViewOptions,
-  useDebouncedColumnFilter,
-  useDataTable,
-} from '@/components/data-table'
+import { useMediaQuery } from '@/hooks'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { getLobeIcon } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
+
 import { getChannels, searchChannels, getGroups } from '../api'
 import {
   DEFAULT_PAGE_SIZE,
@@ -58,8 +60,6 @@ import {
   channelsQueryKeys,
   aggregateChannelsByTag,
   isTagAggregateRow,
-  getChannelTypeIcon,
-  getChannelTypeLabel,
 } from '../lib'
 import type { Channel, ChannelSortBy } from '../types'
 import { useChannelsColumns } from './channels-columns'
@@ -68,13 +68,35 @@ import { DataTableBulkActions } from './data-table-bulk-actions'
 
 const route = getRouteApi('/_authenticated/channels/')
 const ALL_FILTER_VALUE = 'all'
+const DEFAULT_STATUS_FILTER_VALUE = 'enabled'
+const QUICK_TYPE_OTHER_VALUE = 'other'
+const QUICK_TYPE_OTHER_EXCLUDED_TYPES = '1,14,24'
 const QUICK_TYPE_FILTERS = [
-  { label: 'OpenAI', icon: 'OpenAI.Color' },
-  { label: 'Anthropic', icon: 'Claude.Color' },
+  {
+    label: 'OpenAI',
+    value: '1',
+    icon: 'OpenAI.Color',
+    LucideIcon: undefined,
+  },
+  {
+    label: 'Anthropic',
+    value: '14',
+    icon: 'Claude.Color',
+    LucideIcon: undefined,
+  },
+  {
+    label: 'Gemini',
+    value: '24',
+    icon: 'Gemini.Color',
+    LucideIcon: undefined,
+  },
+  {
+    label: 'Other',
+    value: QUICK_TYPE_OTHER_VALUE,
+    icon: undefined,
+    LucideIcon: Boxes,
+  },
 ] as const
-const QUICK_TYPE_FILTER_LABELS = QUICK_TYPE_FILTERS.map(
-  (filter) => filter.label
-)
 const QUICK_STATUS_FILTERS = CHANNEL_STATUS_OPTIONS as ReadonlyArray<{
   value: string
   label: string
@@ -100,9 +122,7 @@ function getSingleFilterValue(
   columnId: string
 ): string | undefined {
   const value = columnFilters.find((filter) => filter.id === columnId)?.value
-  return Array.isArray(value)
-    ? value.find((item) => item !== ALL_FILTER_VALUE)
-    : undefined
+  return Array.isArray(value) ? value[0] : undefined
 }
 
 function setSingleFilterValue(
@@ -128,10 +148,10 @@ function FilterPill(props: {
       size='sm'
       onClick={props.onClick}
       className={cn(
-        'border-border/80 bg-background h-8 rounded-full px-3 text-sm font-semibold shadow-none transition-colors',
+        'h-8 rounded-full border-border/80 bg-background px-3 text-sm font-semibold shadow-none transition-colors',
         'hover:border-primary/50 hover:bg-primary/5 hover:text-primary',
         props.active &&
-          'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary shadow-sm'
+          'border-primary/40 bg-primary/10 text-primary shadow-sm hover:bg-primary/15 hover:text-primary'
       )}
     >
       {props.children}
@@ -139,14 +159,21 @@ function FilterPill(props: {
   )
 }
 
-function ProviderFilterIcon(props: { icon: string; label: string }) {
+function ProviderFilterIcon(props: {
+  icon?: string
+  LucideIcon?: LucideIcon
+  label: string
+}) {
+  const Icon = props.LucideIcon
+
   return (
     <span
       className='inline-flex size-3.5 shrink-0 items-center justify-center'
       title={props.label}
       aria-label={props.label}
     >
-      {getLobeIcon(props.icon, 14)}
+      {Icon ? <Icon className='size-3.5' aria-hidden='true' /> : null}
+      {!Icon ? getLobeIcon(props.icon, 14) : null}
     </span>
   )
 }
@@ -192,6 +219,7 @@ function ChannelsFilterSelect(props: {
 
 export function ChannelsTable() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const { enableTagMode, idSort } = useChannels()
   const isMobile = useMediaQuery('(max-width: 640px)')
 
@@ -219,34 +247,41 @@ export function ChannelsTable() {
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'type', searchKey: 'type', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'array' },
-      { columnId: 'model', searchKey: 'model', type: 'string' },
     ],
   })
 
   // Extract filters from column filters
-  const statusFilter =
-    (columnFilters.find((f) => f.id === 'status')?.value as string[]) || []
   const typeFilter = useMemo(
     () => (columnFilters.find((f) => f.id === 'type')?.value as string[]) || [],
     [columnFilters]
   )
+  const selectedTypeFilterValue =
+    typeFilter.find((value) => value !== ALL_FILTER_VALUE) ?? null
+  const typeFilterParams = useMemo(() => {
+    if (!selectedTypeFilterValue) {
+      return {}
+    }
+
+    if (selectedTypeFilterValue === QUICK_TYPE_OTHER_VALUE) {
+      return { type_not_in: QUICK_TYPE_OTHER_EXCLUDED_TYPES }
+    }
+
+    const typeId = Number(selectedTypeFilterValue)
+    if (!Number.isFinite(typeId)) {
+      return {}
+    }
+
+    return { type: typeId }
+  }, [selectedTypeFilterValue])
   const groupFilter =
     (columnFilters.find((f) => f.id === 'group')?.value as string[]) || []
-  const {
-    value: modelFilter,
-    inputValue: modelFilterInput,
-    onChange: onModelFilterInputChange,
-    onCompositionStart: onModelFilterCompositionStart,
-    onCompositionEnd: onModelFilterCompositionEnd,
-    resetInput: resetModelFilterInput,
-  } = useDebouncedColumnFilter({
-    columnFilters,
-    columnId: 'model',
-    onColumnFiltersChange,
-  })
-
+  const statusFilterValue = getSingleFilterValue(columnFilters, 'status')
+  const activeStatusFilterValue =
+    statusFilterValue === ALL_FILTER_VALUE
+      ? undefined
+      : (statusFilterValue ?? DEFAULT_STATUS_FILTER_VALUE)
   // Determine whether to use search or regular list API
-  const shouldSearch = Boolean(globalFilter?.trim() || modelFilter.trim())
+  const shouldSearch = Boolean(globalFilter?.trim())
 
   const sortParams = useMemo(() => {
     const activeSort = sorting[0]
@@ -293,19 +328,12 @@ export function ChannelsTable() {
   const { data, isLoading, isFetching } = useQuery({
     queryKey: channelsQueryKeys.list({
       keyword: globalFilter,
-      model: modelFilter,
       group:
         groupFilter.length > 0 && !groupFilter.includes('all')
           ? groupFilter[0]
           : undefined,
-      status:
-        statusFilter.length > 0 && !statusFilter.includes('all')
-          ? statusFilter[0]
-          : undefined,
-      type:
-        typeFilter.length > 0 && !typeFilter.includes('all')
-          ? Number(typeFilter[0])
-          : undefined,
+      status: activeStatusFilterValue,
+      ...typeFilterParams,
       tag_mode: enableTagMode,
       id_sort: idSort,
       ...sortParams,
@@ -316,19 +344,12 @@ export function ChannelsTable() {
       if (shouldSearch) {
         return searchChannels({
           keyword: globalFilter,
-          model: modelFilter,
           group:
             groupFilter.length > 0 && !groupFilter.includes('all')
               ? groupFilter[0]
               : undefined,
-          status:
-            statusFilter.length > 0 && !statusFilter.includes('all')
-              ? statusFilter[0]
-              : undefined,
-          type:
-            typeFilter.length > 0 && !typeFilter.includes('all')
-              ? Number(typeFilter[0])
-              : undefined,
+          status: activeStatusFilterValue,
+          ...typeFilterParams,
           tag_mode: enableTagMode,
           id_sort: idSort,
           ...sortParams,
@@ -341,14 +362,8 @@ export function ChannelsTable() {
             groupFilter.length > 0 && !groupFilter.includes('all')
               ? groupFilter[0]
               : undefined,
-          status:
-            statusFilter.length > 0 && !statusFilter.includes('all')
-              ? statusFilter[0]
-              : undefined,
-          type:
-            typeFilter.length > 0 && !typeFilter.includes('all')
-              ? Number(typeFilter[0])
-              : undefined,
+          status: activeStatusFilterValue,
+          ...typeFilterParams,
           tag_mode: enableTagMode,
           id_sort: idSort,
           ...sortParams,
@@ -372,7 +387,6 @@ export function ChannelsTable() {
   }, [data, enableTagMode])
 
   const totalCount = data?.data?.total || 0
-  const typeCounts = data?.data?.type_counts
 
   // Columns configuration
   const columns = useChannelsColumns()
@@ -403,91 +417,26 @@ export function ChannelsTable() {
     ensurePageInRange,
   })
 
-  // Prepare filter options from existing channel types only.
-  const typeFilterOptions = useMemo(() => {
-    const counts = typeCounts || {}
-    const typeIds = Object.entries(counts)
-      .map(([type, count]) => ({
-        type: Number(type),
-        count: Number(count) || 0,
-      }))
-      .filter((item) => item.type > 0 && item.count > 0)
-      .sort((a, b) => {
-        const labelA = t(getChannelTypeLabel(a.type))
-        const labelB = t(getChannelTypeLabel(b.type))
-        return labelA.localeCompare(labelB)
-      })
-
-    const selectedType = typeFilter.find((value) => value !== 'all')
-    if (selectedType) {
-      const selectedTypeId = Number(selectedType)
-      const alreadyIncluded = typeIds.some(
-        (item) => item.type === selectedTypeId
-      )
-      if (selectedTypeId > 0 && !alreadyIncluded) {
-        typeIds.push({
-          type: selectedTypeId,
-          count: Number(counts[selectedType]) || 0,
-        })
-      }
-    }
-
-    const totalTypes = Object.values(counts).reduce(
-      (sum, count) => sum + (Number(count) || 0),
-      0
-    )
-
-    return [
-      {
-        label: 'All Types',
-        value: 'all',
-        count: totalTypes,
-      },
-      ...typeIds.map((item) => {
-        const iconName = getChannelTypeIcon(item.type)
-        return {
-          label: getChannelTypeLabel(item.type),
-          value: String(item.type),
-          count: item.count,
-          iconNode: getLobeIcon(`${iconName}.Color`, 16),
-        }
-      }),
-    ]
-  }, [t, typeCounts, typeFilter])
-
   const groupFilterOptions = [
     { label: t('All Groups'), value: 'all' },
     ...groupOptions,
   ]
 
-  const statusFilterValue = getSingleFilterValue(columnFilters, 'status')
   const groupFilterValue = getSingleFilterValue(columnFilters, 'group')
-  const selectedStatusValue = statusFilterValue ?? ALL_FILTER_VALUE
-  const selectedQuickTypeLabel = useMemo(
-    () =>
-      QUICK_TYPE_FILTER_LABELS.find((label) => {
-        const matchedOption = typeFilterOptions.find(
-          (option) => option.label === label
-        )
-        return matchedOption && typeFilter.includes(matchedOption.value)
-      }) ?? null,
-    [typeFilter, typeFilterOptions]
+  const selectedStatusValue = statusFilterValue ?? DEFAULT_STATUS_FILTER_VALUE
+  const selectedQuickTypeValue = QUICK_TYPE_FILTERS.some(
+    (filter) => filter.value === selectedTypeFilterValue
   )
+    ? selectedTypeFilterValue
+    : null
 
   const handleQuickTypeFilter = (
-    label: (typeof QUICK_TYPE_FILTER_LABELS)[number]
+    value: (typeof QUICK_TYPE_FILTERS)[number]['value']
   ) => {
-    const matchedOption = typeFilterOptions.find(
-      (option) => option.label === label
-    )
-    if (!matchedOption || matchedOption.value === ALL_FILTER_VALUE) {
-      return
-    }
-
     setSingleFilterValue(
       onColumnFiltersChange,
       'type',
-      selectedQuickTypeLabel === label ? undefined : matchedOption.value
+      selectedQuickTypeValue === value ? undefined : value
     )
   }
 
@@ -496,9 +445,16 @@ export function ChannelsTable() {
       onColumnFiltersChange,
       'status',
       value === ALL_FILTER_VALUE || selectedStatusValue === value
-        ? undefined
+        ? ALL_FILTER_VALUE
         : value
     )
+  }
+
+  const handleSearch = () => {
+    if (pagination.pageIndex > 0) {
+      onPaginationChange({ ...pagination, pageIndex: 0 })
+    }
+    queryClient.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
   }
 
   const customToolbar = (
@@ -510,24 +466,19 @@ export function ChannelsTable() {
         className='w-full sm:w-[240px] lg:w-[320px]'
       />
 
-      <Input
-        placeholder={t('Filter by model...')}
-        value={modelFilterInput}
-        onChange={onModelFilterInputChange}
-        onCompositionStart={onModelFilterCompositionStart}
-        onCompositionEnd={onModelFilterCompositionEnd}
-        className='w-full sm:w-[180px] lg:w-[220px]'
-      />
-
       <div className='flex flex-wrap items-center gap-2'>
         {QUICK_TYPE_FILTERS.map((filter) => (
           <FilterPill
             key={filter.label}
-            active={selectedQuickTypeLabel === filter.label}
-            onClick={() => handleQuickTypeFilter(filter.label)}
+            active={selectedQuickTypeValue === filter.value}
+            onClick={() => handleQuickTypeFilter(filter.value)}
           >
             <span className='inline-flex items-center gap-1.5'>
-              <ProviderFilterIcon icon={filter.icon} label={filter.label} />
+              <ProviderFilterIcon
+                icon={filter.icon}
+                LucideIcon={filter.LucideIcon}
+                label={filter.label}
+              />
               <span>{t(filter.label)}</span>
             </span>
           </FilterPill>
@@ -562,22 +513,21 @@ export function ChannelsTable() {
 
       <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
         {(globalFilter?.trim() ||
-          modelFilter.trim() ||
           statusFilterValue ||
           groupFilterValue ||
-          selectedQuickTypeLabel) && (
+          selectedQuickTypeValue) && (
           <Button
             variant='ghost'
             onClick={() => {
               onGlobalFilterChange?.('')
               onColumnFiltersChange([])
-              resetModelFilterInput()
             }}
             className='text-muted-foreground hover:text-foreground gap-1 px-2'
           >
             {t('Reset')}
           </Button>
         )}
+        <Button onClick={handleSearch}>{t('Search')}</Button>
         <DataTableViewOptions table={table} />
       </div>
     </div>
@@ -596,13 +546,10 @@ export function ChannelsTable() {
       skeletonKeyPrefix='channel-skeleton'
       applyHeaderSize
       toolbar={customToolbar}
-      getRowClassName={(row, { isMobile }) =>
-        isDisabledChannelRow(row.original)
-          ? isMobile
-            ? DISABLED_ROW_MOBILE
-            : DISABLED_ROW_DESKTOP
-          : undefined
-      }
+      getRowClassName={(row, { isMobile }) => {
+        if (!isDisabledChannelRow(row.original)) return undefined
+        return isMobile ? DISABLED_ROW_MOBILE : DISABLED_ROW_DESKTOP
+      }}
       bulkActions={<DataTableBulkActions table={table} />}
     />
   )

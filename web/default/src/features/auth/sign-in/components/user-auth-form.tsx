@@ -164,10 +164,17 @@ export function UserAuthForm({
           return
         }
 
-        await handleLoginSuccess(res.data as { id?: number } | null, redirectTo)
-        toast.success(t('Welcome back!'))
+        const signedIn = await handleLoginSuccess(
+          res.data as { id?: number } | null,
+          redirectTo
+        )
+        if (signedIn) {
+          toast.success(t('Welcome back!'))
+        } else {
+          toast.error(t('Session expired!'))
+        }
       }
-    } catch (_error) {
+    } catch {
       // Errors are handled by global interceptor
     } finally {
       setIsLoading(false)
@@ -201,13 +208,20 @@ export function UserAuthForm({
     try {
       const res = await wechatLoginByCode(wechatCode)
       if (res?.success) {
-        await handleLoginSuccess(res.data as { id?: number } | null, redirectTo)
-        toast.success(t('Signed in via WeChat'))
-        handleWeChatDialogChange(false)
+        const signedIn = await handleLoginSuccess(
+          res.data as { id?: number } | null,
+          redirectTo
+        )
+        if (signedIn) {
+          toast.success(t('Signed in via WeChat'))
+          handleWeChatDialogChange(false)
+        } else {
+          toast.error(t('Session expired!'))
+        }
       } else {
         toast.error(res?.message || loginFailedMessage)
       }
-    } catch (_error) {
+    } catch {
       toast.error(loginFailedMessage)
     } finally {
       setIsWeChatSubmitting(false)
@@ -264,11 +278,15 @@ export function UserAuthForm({
         throw new Error(t('Missing user data from Passkey login response'))
       }
 
-      await handleLoginSuccess(
+      const signedIn = await handleLoginSuccess(
         finish.data as { id?: number } | null,
         redirectTo
       )
-      toast.success(t('Signed in with Passkey'))
+      if (signedIn) {
+        toast.success(t('Signed in with Passkey'))
+      } else {
+        toast.error(t('Session expired!'))
+      }
     } catch (error: unknown) {
       if (error instanceof DOMException && error.name === 'NotAllowedError') {
         toast.info(t('Passkey login was cancelled or timed out'))

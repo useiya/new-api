@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"log"
+	"net/http"
 	"os"
 	"strings"
 
@@ -26,34 +27,37 @@ func CORS() gin.HandlerFunc {
 			}
 		}
 		log.Printf("CORS: Using whitelist mode with %d origins", len(config.AllowOrigins))
-	} else {
-		if common.IsProductionLike() {
-			// 生产环境默认不开放跨域；同源请求由 gin-contrib/cors 内部直接放行。
-			config.AllowOriginWithContextFunc = func(c *gin.Context, origin string) bool {
-				if c == nil || c.Request == nil {
-					return false
-				}
-				host := c.Request.Host
-				return origin == "http://"+host || origin == "https://"+host
+		config.AllowCredentials = true
+		config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
+		config.AllowHeaders = []string{
+			"Content-Type",
+			"Authorization",
+			"X-Requested-With",
+			"X-New-Api-Version",
+		}
+		return cors.New(config)
+	}
+
+	if os.Getenv("CORS_ALLOW_ALL_ORIGINS") == "true" {
+		log.Println("WARNING: CORS allows all origins because CORS_ALLOW_ALL_ORIGINS=true")
+		return func(c *gin.Context) {
+			if c.GetHeader("Origin") != "" {
+				c.Header("Access-Control-Allow-Origin", "*")
+				c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+				c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-New-Api-Version")
 			}
-			log.Println("CORS: no whitelist configured; cross-origin requests are disabled in production mode")
-		} else {
-			// 开发环境允许所有来源
-			config.AllowAllOrigins = true
-			log.Println("WARNING: CORS allows all origins (development mode)")
+			if c.Request.Method == http.MethodOptions {
+				c.AbortWithStatus(http.StatusNoContent)
+				return
+			}
+			c.Next()
 		}
 	}
 
-	config.AllowCredentials = true
-	config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
-	config.AllowHeaders = []string{
-		"Content-Type",
-		"Authorization",
-		"X-Requested-With",
-		"X-New-Api-Version",
+	log.Println("CORS: disabled because CORS_ALLOW_ORIGINS is not set; browser access is same-origin only")
+	return func(c *gin.Context) {
+		c.Next()
 	}
-
-	return cors.New(config)
 }
 
 func PoweredBy() gin.HandlerFunc {

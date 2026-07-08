@@ -74,4 +74,15 @@ const (
 	// fallback in authHelper (finishAdminAudit) skips its record to avoid
 	// duplicate entries.
 	ContextKeyAuditLogged ContextKey = "audit_logged"
+
+	// ContextKeyRelayRequestLogged marks that the current relay request has
+	// already recorded a consume or error log. Relay fallback logging uses this
+	// to avoid duplicate request logs when downstream billing/error handling has
+	// already persisted one.
+	ContextKeyRelayRequestLogged ContextKey = "relay_request_logged"
+
+	// ContextKeyRelayRequestRejectReason stores the sanitized user-facing error
+	// that caused a relay request to be rejected before normal consume/error
+	// logging persisted a request log.
+	ContextKeyRelayRequestRejectReason ContextKey = "relay_request_reject_reason"
 )

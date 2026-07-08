@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
 import { createSectionRegistry } from '@/features/system-settings/utils/section-registry'
+import { DASHBOARD_ADMIN_ONLY_SECTION_IDS } from './permissions'
 
 /**
  * Dashboard page section definitions
@@ -36,6 +37,7 @@ const DASHBOARD_SECTIONS = [
   {
     id: 'flow',
     titleKey: 'Flow',
+    adminOnly: true,
     build: () => null,
   },
   {
@@ -48,7 +50,7 @@ const DASHBOARD_SECTIONS = [
 
 export type DashboardSectionId = (typeof DASHBOARD_SECTIONS)[number]['id']
 
-const ADMIN_ONLY_SECTIONS = new Set<string>(['users'])
+const ADMIN_ONLY_SECTIONS = new Set<string>(DASHBOARD_ADMIN_ONLY_SECTION_IDS)
 
 const dashboardRegistry = createSectionRegistry<
   DashboardSectionId,

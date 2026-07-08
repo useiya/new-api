@@ -63,10 +63,14 @@ export const LOG_TYPE_ENUM = {
 } as const
 
 /**
- * The log list/stat backend uses type=0 as the "all types" sentinel.
- * Row rendering still displays records with type=0 as "Unknown".
+ * Frontend-only sentinel for "all types". Backend type=0 is a real
+ * "Unknown" log type and must remain filterable.
  */
-export const LOG_TYPE_ALL_VALUE = '0' as const
+export const LOG_TYPE_ALL_VALUE = '__all__' as const
+
+export const QUICK_MODEL_OTHER_VALUE = '__other_models__' as const
+export const QUICK_MODEL_OTHER_EXCLUDED_PATTERNS =
+  '%gpt%,%claude%,%gemini%' as const
 
 // ============================================================================
 // Time Range Presets
@@ -100,19 +104,28 @@ export const LOG_TYPES = [
   { value: 7, label: 'Login', color: 'teal' },
 ] as const
 
+export const REQUEST_LOG_TYPE_VALUES = [
+  LOG_TYPE_ENUM.CONSUME,
+  LOG_TYPE_ENUM.ERROR,
+] as const
+
+export const OTHER_LOG_TYPE_VALUES = [
+  LOG_TYPE_ENUM.UNKNOWN,
+  LOG_TYPE_ENUM.TOPUP,
+  LOG_TYPE_ENUM.MANAGE,
+  LOG_TYPE_ENUM.SYSTEM,
+  LOG_TYPE_ENUM.REFUND,
+] as const
+
 /**
  * Log types for DataTableToolbar filters (single select mode)
- * Backend treats type=0 as "all logs" in list/stat endpoints, so the filter
- * must not expose the display-only "Unknown" label for that value.
  */
 export const LOG_TYPE_FILTERS = [
   { label: 'All Types', value: LOG_TYPE_ALL_VALUE },
-  ...LOG_TYPES.filter((type) => type.value !== LOG_TYPE_ENUM.UNKNOWN).map(
-    (type) => ({
-      label: type.label,
-      value: String(type.value),
-    })
-  ),
+  ...LOG_TYPES.map((type) => ({
+    label: type.label,
+    value: String(type.value),
+  })),
 ] as const
 
 // ============================================================================

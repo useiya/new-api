@@ -19,16 +19,17 @@ func setupTokenReadOnlyTestDB(t *testing.T) *gorm.DB {
 
 	gin.SetMode(gin.TestMode)
 	common.RedisEnabled = false
-	common.UsingSQLite = true
-	common.UsingMySQL = false
-	common.UsingPostgreSQL = false
 
+	previousMainDBType := common.MainDatabaseType()
+	previousLogDBType := common.LogDatabaseType()
 	previousSQLitePath := common.SQLitePath
 	previousIsMasterNode := common.IsMasterNode
 	t.Cleanup(func() {
+		common.SetDatabaseTypes(previousMainDBType, previousLogDBType)
 		common.SQLitePath = previousSQLitePath
 		common.IsMasterNode = previousIsMasterNode
 	})
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
 	common.SQLitePath = fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
 	common.IsMasterNode = true
 	t.Setenv("SQL_DSN", "local")

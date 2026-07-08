@@ -22,17 +22,18 @@ import { useMediaQuery } from '@/hooks'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { cn } from '@/lib/utils'
 import {
   DISABLED_ROW_DESKTOP,
   DISABLED_ROW_MOBILE,
   DataTablePage,
   useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
 import { getUsers, searchUsers } from '../api'
 import {
   USER_STATUS,
   getUserStatusOptions,
-  getUserRoleOptions,
   isUserDeleted,
 } from '../constants'
 import type { User } from '../types'
@@ -42,9 +43,64 @@ import { useUsers } from './users-provider'
 
 const route = getRouteApi('/_authenticated/users/')
 const USER_ID_SEARCH_PATTERN = /^\d+$/
+const USER_STATUS_ALL_FILTER = 'all'
+const DEFAULT_USER_STATUS_FILTER = String(USER_STATUS.ENABLED)
 
 function isDisabledUserRow(user: User) {
   return isUserDeleted(user) || user.status === USER_STATUS.DISABLED
+}
+
+type UsersStatusQuickFilterProps = {
+  selectedStatus: string
+  onStatusChange: (value: string) => void
+}
+
+function StatusFilterPill(props: {
+  active: boolean
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <Button
+      type='button'
+      variant='outline'
+      size='sm'
+      onClick={props.onClick}
+      className={cn(
+        'h-8 rounded-full border-border/80 bg-background px-3 text-sm font-semibold shadow-none transition-colors',
+        'hover:border-primary/50 hover:bg-primary/5 hover:text-primary',
+        props.active &&
+          'border-primary/40 bg-primary/10 text-primary shadow-sm hover:bg-primary/15 hover:text-primary'
+      )}
+    >
+      {props.label}
+    </Button>
+  )
+}
+
+function UsersStatusQuickFilter(props: UsersStatusQuickFilterProps) {
+  const { t } = useTranslation()
+  const selectedValue = props.selectedStatus || DEFAULT_USER_STATUS_FILTER
+  const statusOptions = [
+    ...getUserStatusOptions(t),
+    { label: t('All'), value: USER_STATUS_ALL_FILTER },
+  ]
+
+  return (
+    <div
+      aria-label={t('Status')}
+      className='flex max-w-full items-center gap-2 overflow-x-auto'
+    >
+      {statusOptions.map((option) => (
+        <StatusFilterPill
+          key={option.value}
+          active={option.value === selectedValue}
+          label={option.label}
+          onClick={() => props.onStatusChange(option.value)}
+        />
+      ))}
+    </div>
+  )
 }
 
 export function UsersTable() {
@@ -68,7 +124,6 @@ export function UsersTable() {
     globalFilter: { enabled: true, key: 'filter' },
     columnFilters: [
       { columnId: 'status', searchKey: 'status', type: 'array' },
-      { columnId: 'role', searchKey: 'role', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'string' },
     ],
   })
@@ -76,15 +131,10 @@ export function UsersTable() {
     (columnFilters.find((filter) => filter.id === 'status')?.value as
       | string[]
       | undefined) ?? []
-  const roleFilter =
-    (columnFilters.find((filter) => filter.id === 'role')?.value as
-      | string[]
-      | undefined) ?? []
   const groupFilter =
     (columnFilters.find((filter) => filter.id === 'group')?.value as string) ??
     ''
-  const selectedStatus = statusFilter[0] ?? ''
-  const selectedRole = roleFilter[0] ?? ''
+  const selectedStatus = statusFilter[0] ?? DEFAULT_USER_STATUS_FILTER
 
   // Fetch data with React Query
   const { data, isLoading, isFetching } = useQuery({
@@ -95,8 +145,6 @@ export function UsersTable() {
       globalFilter,
       selectedStatus,
       statusFilter.length,
-      selectedRole,
-      roleFilter.length,
       groupFilter,
       refreshTrigger,
     ],
@@ -107,8 +155,9 @@ export function UsersTable() {
         : ''
       const keywordFilter = userIdFilter ? '' : trimmedGlobalFilter
       const hasFilter = Boolean(trimmedGlobalFilter)
-      const hasColumnFilter =
-        statusFilter.length > 0 || roleFilter.length > 0 || Boolean(groupFilter)
+      const requestStatus =
+        selectedStatus === USER_STATUS_ALL_FILTER ? '' : selectedStatus
+      const hasColumnFilter = Boolean(requestStatus) || Boolean(groupFilter)
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -120,8 +169,7 @@ export function UsersTable() {
               ...params,
               keyword: keywordFilter,
               user_id: userIdFilter,
-              status: selectedStatus,
-              role: selectedRole,
+              status: requestStatus,
               group: groupFilter,
             })
           : await getUsers(params)
@@ -187,28 +235,22 @@ export function UsersTable() {
       applyHeaderSize
       toolbarProps={{
         searchPlaceholder: t('Filter by user ID, username, name or email...'),
-        filters: [
-          {
-            columnId: 'status',
-            title: t('Status'),
-            options: getUserStatusOptions(t),
-            singleSelect: true,
-          },
-          {
-            columnId: 'role',
-            title: t('Role'),
-            options: getUserRoleOptions(t),
-            singleSelect: true,
-          },
-        ],
+        onSearch: () => undefined,
+        searchLoading: isFetching,
+        searchButtonFirst: true,
+        additionalSearch: (
+          <UsersStatusQuickFilter
+            selectedStatus={selectedStatus}
+            onStatusChange={(value) => {
+              table.getColumn('status')?.setFilterValue([value])
+            }}
+          />
+        ),
       }}
-      getRowClassName={(row, { isMobile }) =>
-        isDisabledUserRow(row.original)
-          ? isMobile
-            ? DISABLED_ROW_MOBILE
-            : DISABLED_ROW_DESKTOP
-          : undefined
-      }
+      getRowClassName={(row, { isMobile }) => {
+        if (!isDisabledUserRow(row.original)) return undefined
+        return isMobile ? DISABLED_ROW_MOBILE : DISABLED_ROW_DESKTOP
+      }}
       bulkActions={<DataTableBulkActions table={table} />}
     />
   )

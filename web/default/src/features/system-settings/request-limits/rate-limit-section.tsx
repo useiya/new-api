@@ -122,69 +122,59 @@ export function RateLimitSection({ defaultValues }: RateLimitSectionProps) {
             isSaving={updateOption.isPending}
             saveLabel='Save rate limits'
           />
+          <div
+            data-settings-form-span='full'
+            className='flex min-w-0 flex-col gap-4 py-2.5 lg:flex-row lg:items-start lg:justify-between'
+          >
+            <FormField
+              control={form.control}
+              name='ModelRequestRateLimitEnabled'
+              render={({ field }) => (
+                <FormItem className='flex min-w-0 flex-1 items-center justify-between gap-4'>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Enable rate limiting')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'This controls model request rate limiting. Web/API route throttling is configured by environment variables and may still return 429.'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
 
-          <FormField
-            control={form.control}
-            name='ModelRequestRateLimitEnabled'
-            render={({ field }) => (
-              <FormItem
-                data-settings-form-span='full'
-                className='grid gap-4 border-b py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(280px,430px)_auto] md:items-center'
-              >
-                <SettingsSwitchContent>
-                  <FormLabel>
-                    {t('Enable model request rate limiting')}
-                  </FormLabel>
+            <FormField
+              control={form.control}
+              name='UserMaxConcurrentRequests'
+              render={({ field }) => (
+                <FormItem className='w-full shrink-0 lg:max-w-md xl:max-w-xl'>
+                  <FormLabel>{t('Default user concurrent limit')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min='0'
+                      max='1000000'
+                      {...safeNumberFieldProps(field)}
+                    />
+                  </FormControl>
                   <FormDescription>
                     {t(
-                      'Only controls period/count-based model request rate limiting. User, global, and channel concurrency limits are independent.'
+                      'Global concurrent request limit for users. 0 means unlimited. User-specific values override this default.'
                     )}
                   </FormDescription>
-                </SettingsSwitchContent>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
 
-                <FormField
-                  control={form.control}
-                  name='UserMaxConcurrentRequests'
-                  render={({ field: userLimitField }) => (
-                    <FormItem className='min-w-0'>
-                      <FormLabel>
-                        {t('Default user concurrent limit')}
-                      </FormLabel>
-                      <FormControl>
-                        <div className='flex items-center gap-2'>
-                          <Input
-                            type='number'
-                            min='0'
-                            max='1000000'
-                            step='1'
-                            {...safeNumberFieldProps(userLimitField)}
-                          />
-                          <span className='text-muted-foreground shrink-0 text-sm'>
-                            {t('requests')}
-                          </span>
-                        </div>
-                      </FormControl>
-                      <FormDescription>
-                        {t(
-                          'Global concurrent request limit for users. 0 means unlimited. User-specific values override this default.'
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormControl>
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
-
-          <div className='grid gap-4 md:grid-cols-2 xl:grid-cols-3'>
+          <div className='grid gap-4 md:grid-cols-3'>
             <FormField
               control={form.control}
               name='ModelRequestRateLimitDurationMinutes'
@@ -199,10 +189,12 @@ export function RateLimitSection({ defaultValues }: RateLimitSectionProps) {
                         step={1}
                         {...field}
                         onChange={(e) =>
-                          field.onChange(parseInt(e.target.value) || 0)
+                          field.onChange(
+                            Number.parseInt(e.target.value, 10) || 0
+                          )
                         }
                       />
-                      <span className='text-muted-foreground shrink-0 text-sm'>
+                      <span className='text-muted-foreground text-sm'>
                         {t('minutes')}
                       </span>
                     </div>
@@ -230,10 +222,12 @@ export function RateLimitSection({ defaultValues }: RateLimitSectionProps) {
                         step={1}
                         {...field}
                         onChange={(e) =>
-                          field.onChange(parseInt(e.target.value) || 0)
+                          field.onChange(
+                            Number.parseInt(e.target.value, 10) || 0
+                          )
                         }
                       />
-                      <span className='text-muted-foreground shrink-0 text-sm'>
+                      <span className='text-muted-foreground text-sm'>
                         {t('times')}
                       </span>
                     </div>
@@ -261,10 +255,12 @@ export function RateLimitSection({ defaultValues }: RateLimitSectionProps) {
                         step={1}
                         {...field}
                         onChange={(e) =>
-                          field.onChange(parseInt(e.target.value) || 1)
+                          field.onChange(
+                            Number.parseInt(e.target.value, 10) || 1
+                          )
                         }
                       />
-                      <span className='text-muted-foreground shrink-0 text-sm'>
+                      <span className='text-muted-foreground text-sm'>
                         {t('times')}
                       </span>
                     </div>

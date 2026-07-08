@@ -46,18 +46,19 @@ import {
   saveChartPreferences,
 } from './lib'
 import {
-  type DashboardSectionId,
   DASHBOARD_DEFAULT_SECTION,
   DASHBOARD_SECTION_IDS,
 } from './section-registry'
-import {
-  type DashboardChartPreferences,
-  type DashboardFilters,
-  type QuotaDataItem,
-  type UserChartsFilters,
+import { isDashboardSectionAdminOnly } from './permissions'
+import type {
+  DashboardChartPreferences,
+  DashboardFilters,
+  QuotaDataItem,
+  UserChartsFilters,
 } from './types'
 
 const route = getRouteApi('/_authenticated/dashboard/$section')
+type DashboardSectionId = (typeof DASHBOARD_SECTION_IDS)[number]
 
 const LazyLogStatCards = lazy(() =>
   import('./components/models/log-stat-cards').then((m) => ({
@@ -95,12 +96,16 @@ const LazyFlowCharts = lazy(() =>
   }))
 )
 
+const LOG_STAT_FALLBACK_KEYS = ['total', 'quota', 'tokens', 'rpm', 'tpm']
+const PERFORMANCE_FALLBACK_METRIC_KEYS = ['latency', 'success', 'retries']
+const PERFORMANCE_FALLBACK_BADGE_KEYS = ['window', 'status']
+
 function LogStatCardsFallback() {
   return (
     <div className='overflow-hidden rounded-lg border'>
       <div className='divide-border/60 grid grid-cols-2 divide-x sm:grid-cols-3 lg:grid-cols-5'>
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className='px-4 py-3.5 sm:px-5 sm:py-4'>
+        {LOG_STAT_FALLBACK_KEYS.map((key) => (
+          <div key={key} className='px-4 py-3.5 sm:px-5 sm:py-4'>
             <Skeleton className='h-3.5 w-16' />
             <Skeleton className='mt-2 h-7 w-20' />
             <Skeleton className='mt-1.5 h-3.5 w-28' />
@@ -132,15 +137,15 @@ function PerformanceOverviewFallback() {
         <div className='flex items-center gap-2'>
           <Skeleton className='h-4 w-24' />
         </div>
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className='flex items-center gap-1.5'>
+        {PERFORMANCE_FALLBACK_METRIC_KEYS.map((key) => (
+          <div key={key} className='flex items-center gap-1.5'>
             <Skeleton className='h-3 w-14' />
             <Skeleton className='h-4 w-16' />
           </div>
         ))}
         <div className='ml-auto flex items-center gap-2'>
-          {Array.from({ length: 2 }).map((_, i) => (
-            <Skeleton key={i} className='h-5 w-28 rounded-full' />
+          {PERFORMANCE_FALLBACK_BADGE_KEYS.map((key) => (
+            <Skeleton key={key} className='h-5 w-28 rounded-full' />
           ))}
         </div>
       </div>
@@ -163,10 +168,9 @@ const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   },
 }
 
-type ModelQuickRangeValue = '24h' | 'today' | '7d' | '14d' | '30d'
+type ModelQuickRangeValue = 'today' | '7d' | '14d' | '30d'
 
 const MODEL_QUICK_RANGE_OPTIONS = [
-  { value: '24h', labelKey: '24 Hours' },
   { value: 'today', labelKey: 'Today' },
   { value: '7d', labelKey: '7 Days' },
   { value: '14d', labelKey: '14 Days' },
@@ -192,7 +196,6 @@ function getModelQuickRangeDates(value: ModelQuickRangeValue): {
   }
 
   const daysByValue: Record<Exclude<ModelQuickRangeValue, 'today'>, number> = {
-    '24h': 1,
     '7d': 7,
     '14d': 14,
     '30d': 30,
@@ -202,7 +205,7 @@ function getModelQuickRangeDates(value: ModelQuickRangeValue): {
   return {
     start,
     end,
-    timeGranularity: value === '24h' ? 'hour' : 'day',
+    timeGranularity: 'day',
   }
 }
 
@@ -218,11 +221,17 @@ export function Dashboard() {
   const [dataLoading, setDataLoading] = useState(false)
   const [chartPreferences, setChartPreferences] =
     useState<DashboardChartPreferences>(() => getSavedChartPreferences())
-  const [modelFilters, setModelFilters] = useState<DashboardFilters>(() =>
-    buildDefaultDashboardFilters(getSavedChartPreferences())
-  )
+  const [modelFilters, setModelFilters] = useState<DashboardFilters>(() => {
+    const { start, end, timeGranularity } = getModelQuickRangeDates('today')
+    return {
+      ...buildDefaultDashboardFilters(getSavedChartPreferences()),
+      start_timestamp: start,
+      end_timestamp: end,
+      time_granularity: timeGranularity,
+    }
+  })
   const [modelQuickRange, setModelQuickRange] =
-    useState<ModelQuickRangeValue | null>('24h')
+    useState<ModelQuickRangeValue | null>('today')
   const [userChartsFilters, setUserChartsFilters] = useState<UserChartsFilters>(
     () => {
       const granularity = getSavedGranularity()
@@ -280,7 +289,9 @@ export function Dashboard() {
   const visibleSections = useMemo(
     () =>
       DASHBOARD_SECTION_IDS.filter(
-        (section) => section !== 'overview' && (section !== 'users' || isAdmin)
+        (section) =>
+          section !== 'overview' &&
+          (!isDashboardSectionAdminOnly(section) || isAdmin)
       ),
     [isAdmin]
   )
@@ -383,7 +394,7 @@ export function Dashboard() {
                         className={cn(
                           'text-muted-foreground h-7 px-2.5 text-xs font-medium sm:h-8 sm:px-3 sm:text-sm',
                           modelQuickRange === range.value &&
-                            'bg-background text-primary hover:bg-background hover:text-primary shadow-sm'
+                            'bg-background text-primary shadow-sm hover:bg-background hover:text-primary'
                         )}
                       >
                         {t(range.labelKey)}

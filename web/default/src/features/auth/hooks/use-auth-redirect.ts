@@ -62,32 +62,30 @@ export function useAuthRedirect() {
       saveUserId(userData.id)
     }
 
-    // Fetch and set user data
-    try {
-      const self = await getSelf()
-      if (self?.success && self.data) {
-        const user = self.data as User
-        auth.setUser(user)
+    const self = await getSelf().catch(() => null)
+    if (!self?.success || !self.data) {
+      auth.reset()
+      return false
+    }
 
-        // Update user ID if not already set
-        if (user.id) {
-          saveUserId(user.id)
-        }
+    const user = self.data as User
+    auth.setUser(user)
 
-        // Restore saved language preference
-        const savedLang = getSavedLanguage(user)
-        if (savedLang && savedLang !== i18n.language) {
-          i18n.changeLanguage(savedLang)
-        }
-      }
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error('Failed to fetch user data:', error)
+    // Update user ID if not already set
+    if (user.id) {
+      saveUserId(user.id)
+    }
+
+    // Restore saved language preference
+    const savedLang = getSavedLanguage(user)
+    if (savedLang && savedLang !== i18n.language) {
+      i18n.changeLanguage(savedLang)
     }
 
     // Navigate to target page
     const targetPath = redirectTo || '/dashboard'
-    navigate({ to: targetPath, replace: true })
+    await navigate({ to: targetPath, replace: true })
+    return true
   }
 
   /**

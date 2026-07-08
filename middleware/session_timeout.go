@@ -1,10 +1,9 @@
 package middleware
 
 import (
-	"context"
-	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -26,11 +25,65 @@ const (
 	SessionKeyID           = "session_uuid"
 )
 
+func shouldContinueFrontendRequestAfterSessionError(c *gin.Context) bool {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		return false
+	}
+
+	path := c.Request.URL.Path
+	if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/v1/") || path == "/metrics" {
+		return false
+	}
+
+	return strings.Contains(c.GetHeader("Accept"), "text/html")
+}
+
+func handleSessionUnauthorized(c *gin.Context, session sessions.Session, message string) {
+	session.Clear()
+	_ = session.Save()
+
+	if shouldContinueFrontendRequestAfterSessionError(c) {
+		c.Next()
+		return
+	}
+
+	c.JSON(http.StatusUnauthorized, gin.H{
+		"success": false,
+		"message": message,
+	})
+	c.Abort()
+}
+
+func isLoginSessionEndpoint(c *gin.Context) bool {
+	path := c.Request.URL.Path
+	switch path {
+	case "/api/user/login",
+		"/api/user/login/2fa",
+		"/api/user/passkey/login/finish",
+		"/api/oauth/wechat",
+		"/api/oauth/telegram/login":
+		return true
+	default:
+		if !strings.HasPrefix(path, "/api/oauth/") {
+			return false
+		}
+		provider := strings.TrimPrefix(path, "/api/oauth/")
+		return provider != "" && !strings.Contains(provider, "/") && provider != "state"
+	}
+}
+
 // SessionActivityCheck 会话活跃度检查中间件
 // 检查会话空闲超时和绝对超时
 func SessionActivityCheck() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session := sessions.Default(c)
+
+		// Login endpoints replace any existing cookie session. An expired stale
+		// session must not block the user from re-authenticating.
+		if isLoginSessionEndpoint(c) {
+			c.Next()
+			return
+		}
 
 		// 获取用户 ID，如果未登录则跳过
 		userId := session.Get(sessionKeyUserId)
@@ -55,13 +108,7 @@ func SessionActivityCheck() gin.HandlerFunc {
 			// 检查绝对超时（30 天）
 			if !createdAt.IsZero() && now.Sub(createdAt) > SessionAbsoluteTimeout {
 				common.SysLog("Session absolute timeout for user " + strconv.Itoa(userId.(int)))
-				session.Clear()
-				_ = session.Save()
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"success": false,
-					"message": "Session expired. Please login again.",
-				})
-				c.Abort()
+				handleSessionUnauthorized(c, session, "Session expired. Please login again.")
 				return
 			}
 		} else {
@@ -83,13 +130,7 @@ func SessionActivityCheck() gin.HandlerFunc {
 			// 检查空闲超时（7 天）
 			if !lastActivity.IsZero() && now.Sub(lastActivity) > SessionIdleTimeout {
 				common.SysLog("Session idle timeout for user " + strconv.Itoa(userId.(int)))
-				session.Clear()
-				_ = session.Save()
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"success": false,
-					"message": "Session expired due to inactivity. Please login again.",
-				})
-				c.Abort()
+				handleSessionUnauthorized(c, session, "Session expired due to inactivity. Please login again.")
 				return
 			}
 		}
@@ -99,91 +140,5 @@ func SessionActivityCheck() gin.HandlerFunc {
 		_ = session.Save()
 
 		c.Next()
-	}
-}
-
-// ConcurrentSessionLimit 并发会话限制
-// 限制每个用户同时登录的设备数量
-func ConcurrentSessionLimit(maxSessions int) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		session := sessions.Default(c)
-
-		// 获取用户 ID，如果未登录则跳过
-		userId := session.Get(sessionKeyUserId)
-		if userId == nil {
-			c.Next()
-			return
-		}
-
-		userIdInt, ok := userId.(int)
-		if !ok {
-			c.Next()
-			return
-		}
-
-		// 获取当前会话 ID。cookie store does not guarantee a stable
-		// gorilla session ID, so login writes a cryptographically random
-		// session UUID and the limiter keys off that value.
-		sessionId, _ := session.Get(SessionKeyID).(string)
-		if sessionId == "" {
-			c.Next()
-			return
-		}
-
-		// Redis 存储活跃会话列表
-		if common.RedisEnabled {
-			ctx := context.Background()
-			redisKey := "user_sessions:" + strconv.Itoa(userIdInt)
-
-			// 获取当前活跃会话
-			sessions, err := common.RDB.SMembers(ctx, redisKey).Result()
-			if err == nil && len(sessions) >= maxSessions {
-				// 检查当前 session 是否在列表中
-				isCurrentSession := false
-				for _, s := range sessions {
-					if s == sessionId {
-						isCurrentSession = true
-						break
-					}
-				}
-
-				// 如果当前 session 不在列表中，说明超过限制
-				if !isCurrentSession {
-					c.JSON(http.StatusUnauthorized, gin.H{
-						"success": false,
-						"message": "Maximum concurrent sessions exceeded. Please logout from other devices.",
-					})
-					c.Abort()
-					return
-				}
-			}
-
-			// 添加当前会话到 Redis（使用 SADD，自动去重）
-			common.RDB.SAdd(ctx, redisKey, sessionId)
-
-			// 设置过期时间（与会话超时一致）
-			common.RDB.Expire(ctx, redisKey, SessionAbsoluteTimeout)
-		}
-
-		c.Next()
-	}
-}
-
-// CleanupExpiredSessions 清理过期会话（在用户登出时调用）
-func CleanupExpiredSessions(userId int, currentSessionId string) {
-	if !common.RedisEnabled {
-		return
-	}
-
-	ctx := context.Background()
-	redisKey := "user_sessions:" + fmt.Sprintf("%d", userId)
-
-	// 移除当前会话
-	common.RDB.SRem(ctx, redisKey, currentSessionId)
-
-	// 如果没有其他会话，删除整个 key
-	count, _ := common.RDB.SCard(ctx, redisKey).Result()
-	if count == 0 {
-		common.RDB.Del(ctx, redisKey)
 	}
 }

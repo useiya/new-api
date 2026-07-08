@@ -36,7 +36,6 @@ const OPERATIONS_SECTIONS = [
         defaultValues={{
           RetryTimes: settings.RetryTimes,
           MaxChannelAttempts: settings.MaxChannelAttempts,
-          UserMaxConcurrentRequests: settings.UserMaxConcurrentRequests,
           DefaultCollapseSidebar: settings.DefaultCollapseSidebar,
           DemoSiteEnabled: settings.DemoSiteEnabled,
           SelfUseModeEnabled: settings.SelfUseModeEnabled,

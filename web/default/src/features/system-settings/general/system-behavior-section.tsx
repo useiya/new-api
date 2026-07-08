@@ -45,7 +45,6 @@ import { safeNumberFieldProps } from '../utils/numeric-field'
 const behaviorSchema = z.object({
   RetryTimes: z.coerce.number().min(0).max(10),
   MaxChannelAttempts: z.coerce.number().min(1).max(20),
-  UserMaxConcurrentRequests: z.coerce.number().min(0).max(1000000),
   DefaultCollapseSidebar: z.boolean(),
   DemoSiteEnabled: z.boolean(),
   SelfUseModeEnabled: z.boolean(),
@@ -105,30 +104,6 @@ export function SystemBehaviorSection({
                 <FormDescription>
                   {t(
                     'Maximum number of different channels to try for one request'
-                  )}
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name='UserMaxConcurrentRequests'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Default user concurrent limit')}</FormLabel>
-                <FormControl>
-                  <Input
-                    type='number'
-                    min='0'
-                    max='1000000'
-                    {...safeNumberFieldProps(field)}
-                  />
-                </FormControl>
-                <FormDescription>
-                  {t(
-                    'Global concurrent request limit for users. 0 means unlimited. User-specific values override this default.'
                   )}
                 </FormDescription>
                 <FormMessage />

@@ -48,6 +48,7 @@ type GroupRatioVisualEditorProps = {
   userUsableGroups: string
   groupGroupRatio: string
   autoGroups: string
+  groupNotes: string
   onChange: (field: string, value: string) => void
 }
 
@@ -59,9 +60,10 @@ type SimpleGroup = {
 type GroupPricingRow = {
   _id: string
   name: string
-  ratio: number
+  ratio: string
   selectable: boolean
   description: string
+  note: string
 }
 
 type GroupOverride = {
@@ -84,9 +86,18 @@ function normalizeRatio(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 1
 }
 
+function formatRatioDraft(value: unknown): string {
+  return String(normalizeRatio(value))
+}
+
+function isRatioDraft(value: string): boolean {
+  return value === '' || /^(?:\d+\.?\d*|\.\d+)$/.test(value)
+}
+
 function buildGroupPricingRows(
   groupRatio: string,
-  userUsableGroups: string
+  userUsableGroups: string,
+  groupNotes: string
 ): GroupPricingRow[] {
   const ratioMap = safeJsonParse<Record<string, number>>(groupRatio, {
     fallback: {},
@@ -96,20 +107,30 @@ function buildGroupPricingRows(
     fallback: {},
     context: 'user usable groups',
   })
-  const names = new Set([...Object.keys(ratioMap), ...Object.keys(usableMap)])
+  const notesMap = safeJsonParse<Record<string, string>>(groupNotes, {
+    fallback: {},
+    context: 'group notes',
+  })
+  const names = new Set([
+    ...Object.keys(ratioMap),
+    ...Object.keys(usableMap),
+    ...Object.keys(notesMap),
+  ])
 
   return [...names].map((name) => ({
     _id: createGroupPricingId(),
     name,
-    ratio: normalizeRatio(ratioMap[name]),
+    ratio: formatRatioDraft(ratioMap[name]),
     selectable: Object.hasOwn(usableMap, name),
     description: String(usableMap[name] ?? ''),
+    note: String(notesMap[name] ?? ''),
   }))
 }
 
 function serializeGroupPricingRows(rows: GroupPricingRow[]) {
   const groupRatio: Record<string, number> = {}
   const userUsableGroups: Record<string, string> = {}
+  const groupNotes: Record<string, string> = {}
 
   for (const row of rows) {
     const name = row.name.trim()
@@ -118,11 +139,16 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
     if (row.selectable) {
       userUsableGroups[name] = row.description
     }
+    const note = row.note.trim()
+    if (note) {
+      groupNotes[name] = note
+    }
   }
 
   return {
     GroupRatio: JSON.stringify(groupRatio, null, 2),
     UserUsableGroups: JSON.stringify(userUsableGroups, null, 2),
+    GroupNotes: JSON.stringify(groupNotes, null, 2),
   }
 }
 
@@ -137,12 +163,17 @@ function groupPricingSignature(rows: GroupPricingRow[]): string {
       fallback: {},
       silent: true,
     }),
+    groupNotes: safeJsonParse(serialized.GroupNotes, {
+      fallback: {},
+      silent: true,
+    }),
   })
 }
 
 function sourceGroupPricingSignature(
   groupRatio: string,
-  userUsableGroups: string
+  userUsableGroups: string,
+  groupNotes: string
 ): string {
   return JSON.stringify({
     groupRatio: safeJsonParse(groupRatio, { fallback: {}, silent: true }),
@@ -150,6 +181,7 @@ function sourceGroupPricingSignature(
       fallback: {},
       silent: true,
     }),
+    groupNotes: safeJsonParse(groupNotes, { fallback: {}, silent: true }),
   })
 }
 
@@ -159,6 +191,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   userUsableGroups,
   groupGroupRatio,
   autoGroups,
+  groupNotes,
   onChange,
 }: GroupRatioVisualEditorProps) {
   const { t } = useTranslation()
@@ -402,6 +435,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
       <GroupPricingTable
         groupRatio={groupRatio}
         userUsableGroups={userUsableGroups}
+        groupNotes={groupNotes}
         onChange={onChange}
       />
 
@@ -728,31 +762,34 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
 type GroupPricingTableProps = {
   groupRatio: string
   userUsableGroups: string
+  groupNotes: string
   onChange: (field: string, value: string) => void
 }
 
 function GroupPricingTable({
   groupRatio,
   userUsableGroups,
+  groupNotes,
   onChange,
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
-    buildGroupPricingRows(groupRatio, userUsableGroups)
+    buildGroupPricingRows(groupRatio, userUsableGroups, groupNotes)
   )
 
   useEffect(() => {
     const incomingSignature = sourceGroupPricingSignature(
       groupRatio,
-      userUsableGroups
+      userUsableGroups,
+      groupNotes
     )
     setRows((currentRows) => {
       if (groupPricingSignature(currentRows) === incomingSignature) {
         return currentRows
       }
-      return buildGroupPricingRows(groupRatio, userUsableGroups)
+      return buildGroupPricingRows(groupRatio, userUsableGroups, groupNotes)
     })
-  }, [groupRatio, userUsableGroups])
+  }, [groupRatio, userUsableGroups, groupNotes])
 
   const emitRows = useCallback(
     (nextRows: GroupPricingRow[]) => {
@@ -760,6 +797,7 @@ function GroupPricingTable({
       const serialized = serializeGroupPricingRows(nextRows)
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
+      onChange('GroupNotes', serialized.GroupNotes)
     },
     [onChange]
   )
@@ -790,9 +828,10 @@ function GroupPricingTable({
       {
         _id: createGroupPricingId(),
         name,
-        ratio: 1,
+        ratio: '1',
         selectable: true,
         description: '',
+        note: '',
       },
     ])
   }, [emitRows, rows])
@@ -824,7 +863,7 @@ function GroupPricingTable({
             <CardTitle>{t('Pricing groups')}</CardTitle>
             <CardDescription>
               {t(
-                'Edit billing ratios and user-selectable groups in one table.'
+                'Edit billing ratios, user-selectable groups, and admin-only notes in one table.'
               )}
             </CardDescription>
           </div>
@@ -864,15 +903,14 @@ function GroupPricingTable({
                   <Input
                     type='number'
                     min={0}
-                    step={0.1}
-                    value={String(row.ratio)}
-                    onChange={(event) =>
-                      updateRow(
-                        row._id,
-                        'ratio',
-                        normalizeRatio(event.target.value)
-                      )
-                    }
+                    step='any'
+                    value={row.ratio}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      if (isRatioDraft(value)) {
+                        updateRow(row._id, 'ratio', value)
+                      }
+                    }}
                   />
                 ),
               },
@@ -894,7 +932,7 @@ function GroupPricingTable({
               },
               {
                 id: 'description',
-                header: t('Description'),
+                header: t('User-facing description'),
                 className: 'min-w-56',
                 cell: (row) =>
                   row.selectable ? (
@@ -910,6 +948,20 @@ function GroupPricingTable({
                       -
                     </span>
                   ),
+              },
+              {
+                id: 'note',
+                header: t('Admin note'),
+                className: 'min-w-56',
+                cell: (row) => (
+                  <Input
+                    value={row.note}
+                    placeholder={t('Only visible in group pricing')}
+                    onChange={(event) =>
+                      updateRow(row._id, 'note', event.target.value)
+                    }
+                  />
+                ),
               },
               {
                 id: 'actions',
@@ -1022,7 +1074,7 @@ function SimpleGroupDialog({
             value={value}
             onChange={(e) => {
               const val = e.target.value
-              if (val === '' || !isNaN(Number.parseFloat(val))) {
+              if (val === '' || !Number.isNaN(Number.parseFloat(val))) {
                 setValue(val)
               }
             }}
@@ -1068,7 +1120,7 @@ function GroupOverrideDialog({
   const handleSave = () => {
     if (!targetGroup.trim() || !ratio.trim()) return
     const parsedRatio = Number.parseFloat(ratio)
-    if (isNaN(parsedRatio)) return
+    if (Number.isNaN(parsedRatio)) return
 
     onSave(targetGroup.trim(), parsedRatio, editData?.targetGroup)
     setTargetGroup('')
@@ -1122,7 +1174,7 @@ function GroupOverrideDialog({
             value={ratio}
             onChange={(e) => {
               const val = e.target.value
-              if (val === '' || !isNaN(Number.parseFloat(val))) {
+              if (val === '' || !Number.isNaN(Number.parseFloat(val))) {
                 setRatio(val)
               }
             }}

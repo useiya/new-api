@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 /**
  * Utility functions for usage logs feature
  */
+/* eslint-disable import/no-cycle */
 import {
   getAllLogs,
   getUserLogs,
@@ -27,11 +28,15 @@ import {
   getAllTaskLogs,
   getUserTaskLogs,
 } from '../api'
+/* eslint-enable import/no-cycle */
 import {
   LOG_TYPES,
   DISPLAYABLE_LOG_TYPES,
   TIMING_LOG_TYPES,
   LOG_TYPE_ENUM,
+  OTHER_LOG_TYPE_VALUES,
+  QUICK_MODEL_OTHER_EXCLUDED_PATTERNS,
+  QUICK_MODEL_OTHER_VALUE,
 } from '../constants'
 import type {
   GetLogsParams,
@@ -74,13 +79,14 @@ export function isPerCallBilling(modelPrice?: number): boolean {
 }
 
 /**
- * Get default time range (today 00:00:00 to now + 1 hour)
+ * Get default time range (today 00:00:00 to 23:59:59.999)
  */
 export function getDefaultTimeRange(): { start: Date; end: Date } {
   const now = new Date()
   const start = new Date(now)
   start.setHours(0, 0, 0, 0)
-  const end = new Date(now.getTime() + 3600 * 1000) // +1 hour
+  const end = new Date(now)
+  end.setHours(23, 59, 59, 999)
 
   return { start, end }
 }
@@ -205,24 +211,57 @@ export function buildApiParams(config: {
   }
 
   const selectedType = processType(searchParams.type)
+  const logModeParams: Pick<
+    GetLogsParams,
+    'exclude_type' | 'request_mode' | 'type'
+  > = {}
+  if (logCategory === 'common') {
+    const isSpecificRequestType =
+      selectedType === LOG_TYPE_ENUM.CONSUME ||
+      selectedType === LOG_TYPE_ENUM.ERROR
+
+    if (isSpecificRequestType) {
+      logModeParams.type = selectedType
+    } else {
+      logModeParams.request_mode = 'request'
+    }
+  } else if (logCategory === 'other') {
+    const isSpecificOtherType =
+      selectedType != null &&
+      (OTHER_LOG_TYPE_VALUES as readonly number[]).includes(selectedType)
+
+    if (isSpecificOtherType) {
+      logModeParams.type = selectedType
+    } else {
+      logModeParams.request_mode = 'non_request'
+      logModeParams.exclude_type = LOG_TYPE_ENUM.LOGIN
+    }
+  } else if (selectedType != null) {
+    logModeParams.type = selectedType
+  }
+  const parseUserId = (value: unknown): number | undefined => {
+    const userId = Number(value)
+    return Number.isInteger(userId) && userId > 0 ? userId : undefined
+  }
+  const selectedUserId = isAdmin ? parseUserId(searchParams.userId) : undefined
+  const selectedModel =
+    typeof searchParams.model === 'string' ? searchParams.model : undefined
+  const modelParams: Pick<
+    GetLogsParams,
+    'model_name' | 'model_name_not_like'
+  > = {}
+  if (selectedModel === QUICK_MODEL_OTHER_VALUE) {
+    modelParams.model_name_not_like = QUICK_MODEL_OTHER_EXCLUDED_PATTERNS
+  } else if (selectedModel?.includes('%')) {
+    modelParams.model_name = selectedModel
+  }
 
   // Build base params from search params
   const params: GetLogsParams = {
     p: page,
     page_size: pageSize,
-    ...(logCategory === 'common'
-      ? { request_mode: 'request' as const }
-      : logCategory === 'other'
-        ? selectedType != null &&
-          selectedType !== 0 &&
-          selectedType !== LOG_TYPE_ENUM.CONSUME &&
-          selectedType !== LOG_TYPE_ENUM.ERROR
-          ? { type: selectedType }
-          : { request_mode: 'non_request' as const }
-        : searchParams.type
-          ? { type: selectedType }
-          : {}),
-    ...(searchParams.model ? { model_name: String(searchParams.model) } : {}),
+    ...logModeParams,
+    ...modelParams,
     ...(searchParams.token ? { token_name: String(searchParams.token) } : {}),
     ...(searchParams.group ? { group: String(searchParams.group) } : {}),
     ...(isAdmin && searchParams.channel
@@ -231,11 +270,9 @@ export function buildApiParams(config: {
     ...(isAdmin && searchParams.username
       ? { username: String(searchParams.username) }
       : {}),
+    ...(selectedUserId ? { user_id: selectedUserId } : {}),
     ...(searchParams.requestId
       ? { request_id: String(searchParams.requestId) }
-      : {}),
-    ...(searchParams.upstreamRequestId
-      ? { upstream_request_id: String(searchParams.upstreamRequestId) }
       : {}),
     ...buildTimeRangeParams(searchParams, false),
   }
@@ -252,7 +289,12 @@ export function buildApiParams(config: {
           }
           break
         case 'model_name':
-          params.model_name = String(value)
+          if (value === QUICK_MODEL_OTHER_VALUE) {
+            delete params.model_name
+            params.model_name_not_like = QUICK_MODEL_OTHER_EXCLUDED_PATTERNS
+          } else {
+            params.model_name = String(value)
+          }
           break
         case 'token_name':
           params.token_name = String(value)
@@ -266,6 +308,13 @@ export function buildApiParams(config: {
         case 'username':
           if (isAdmin) params.username = String(value)
           break
+        case 'userId':
+        case 'user_id': {
+          if (!isAdmin) break
+          const userId = parseUserId(value)
+          if (userId) params.user_id = userId
+          break
+        }
       }
     })
   }

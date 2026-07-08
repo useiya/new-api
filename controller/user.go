@@ -129,7 +129,7 @@ func loginMethodFromContext(c *gin.Context) string {
 // recordLoginAudit 记录登录成功审计日志（对所有用户启用，仅记录成功，不记录失败）。
 func recordLoginAudit(user *model.User, c *gin.Context) {
 	method := loginMethodFromContext(c)
-	ip := c.ClientIP()
+	ip := middleware.GetClientIP(c)
 	extra := map[string]interface{}{
 		"login_method": method,
 		"user_agent":   c.Request.UserAgent(),
@@ -166,24 +166,18 @@ func setupLogin(user *model.User, c *gin.Context) {
 
 func saveLoginSession(c *gin.Context, user *model.User) error {
 	session := sessions.Default(c)
+
 	session.Clear()
-	sessionId, err := common.GenerateRandomCharsKey(32)
-	if err != nil {
-		return err
-	}
 	session.Set("id", user.Id)
 	session.Set("username", user.Username)
 	session.Set("role", user.Role)
 	session.Set("status", user.Status)
 	session.Set("group", user.Group)
-	session.Set(middleware.SessionKeyID, sessionId)
 	return session.Save()
 }
 
 func Logout(c *gin.Context) {
 	session := sessions.Default(c)
-	userId, _ := session.Get("id").(int)
-	sessionId, _ := session.Get(middleware.SessionKeyID).(string)
 	session.Clear()
 	err := session.Save()
 	if err != nil {
@@ -192,9 +186,6 @@ func Logout(c *gin.Context) {
 			"success": false,
 		})
 		return
-	}
-	if userId != 0 && sessionId != "" {
-		middleware.CleanupExpiredSessions(userId, sessionId)
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"message": "",

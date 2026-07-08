@@ -17,11 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { type Table } from '@tanstack/react-table'
-import { useMediaQuery } from '@/hooks'
+import type { Table } from '@tanstack/react-table'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/lib/utils'
+
+import { DataTableViewOptions } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -34,7 +34,8 @@ import {
   DrawerTrigger,
 } from '@/components/ui/drawer'
 import { Input } from '@/components/ui/input'
-import { DataTableViewOptions } from '@/components/data-table'
+import { useMediaQuery } from '@/hooks'
+import { cn } from '@/lib/utils'
 
 interface LogsFilterToolbarProps<TData> {
   table: Table<TData>
@@ -45,7 +46,6 @@ interface LogsFilterToolbarProps<TData> {
   mobileFilterCount?: number
   stats?: ReactNode
   secondaryActions?: ReactNode
-  inlineActions?: boolean
   hasActiveFilters: boolean
   hasAdvancedActiveFilters?: boolean
   advancedFilterCount?: number
@@ -98,16 +98,9 @@ function SearchButton(props: {
       disabled={props.loading}
       className={cn('min-w-20 shrink-0', props.className)}
     >
-      <span className='inline-flex size-4 shrink-0 items-center justify-center'>
-        <Loader2
-          data-icon='inline-start'
-          className={cn(
-            'transition-opacity',
-            props.loading ? 'animate-spin opacity-100' : 'opacity-0'
-          )}
-          aria-hidden={!props.loading}
-        />
-      </span>
+      {props.loading && (
+        <Loader2 data-icon='inline-start' className='animate-spin' />
+      )}
       {t('Search')}
     </Button>
   )
@@ -133,50 +126,6 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
     props.onSearch()
     setMobileFiltersOpen(false)
   }
-
-  const actionControls = (
-    <>
-      {props.secondaryActions}
-      {hasAdvancedFilters && (
-        <Button
-          type='button'
-          variant='ghost'
-          onClick={() => setAdvancedOpen((open) => !open)}
-          aria-expanded={advancedOpen}
-          className={cn(
-            'text-muted-foreground hover:text-foreground gap-1 px-2',
-            props.hasAdvancedActiveFilters &&
-              !advancedOpen &&
-              'text-primary hover:text-primary'
-          )}
-        >
-          {advancedOpen ? t('Collapse') : t('Expand')}
-          {activeAdvancedCount > 0 && (
-            <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
-              {activeAdvancedCount}
-            </Badge>
-          )}
-          <ChevronDown
-            className={cn(
-              'size-3.5 transition-transform duration-200',
-              advancedOpen && 'rotate-180'
-            )}
-          />
-        </Button>
-      )}
-
-      <Button
-        type='button'
-        variant='outline'
-        onClick={props.onReset}
-        disabled={!props.hasActiveFilters}
-      >
-        {t('Reset')}
-      </Button>
-      <SearchButton loading={props.searchLoading} onClick={props.onSearch} />
-      <DataTableViewOptions table={props.table} />
-    </>
-  )
 
   if (isMobile && props.mobilePinnedFilters != null) {
     return (
@@ -233,6 +182,10 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
               )}
             </div>
             <DrawerFooter className='border-border/70 grid grid-cols-2 gap-2 border-t px-4 py-3'>
+              <SearchButton
+                loading={props.searchLoading}
+                onClick={handleMobileSearch}
+              />
               <Button
                 type='button'
                 variant='outline'
@@ -241,36 +194,10 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
               >
                 {t('Reset')}
               </Button>
-              <SearchButton
-                loading={props.searchLoading}
-                onClick={handleMobileSearch}
-              />
             </DrawerFooter>
           </div>
         </DrawerContent>
       </Drawer>
-    )
-  }
-
-  if (props.inlineActions) {
-    return (
-      <div
-        className={cn(
-          'bg-card/50 rounded-lg border p-2.5 sm:p-3',
-          props.className
-        )}
-      >
-        <div className='flex flex-col gap-2 md:flex-row md:items-center'>
-          <div className='grid min-w-0 flex-1 grid-cols-1 gap-2 md:grid-cols-[minmax(18rem,1fr)_minmax(12rem,24rem)]'>
-            {props.primaryFilters}
-            {advancedOpen && props.advancedFilters}
-          </div>
-
-          <div className='flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
-            {actionControls}
-          </div>
-        </div>
-      </div>
     )
   }
 
@@ -289,7 +216,48 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
       <div className='mt-2 flex flex-wrap items-center gap-2'>
         {props.stats}
         <div className='ms-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
-          {actionControls}
+          {props.secondaryActions}
+          {hasAdvancedFilters && (
+            <Button
+              type='button'
+              variant='ghost'
+              onClick={() => setAdvancedOpen((open) => !open)}
+              aria-expanded={advancedOpen}
+              className={cn(
+                'text-muted-foreground hover:text-foreground gap-1 px-2',
+                props.hasAdvancedActiveFilters &&
+                  !advancedOpen &&
+                  'text-primary hover:text-primary'
+              )}
+            >
+              {advancedOpen ? t('Collapse') : t('Expand')}
+              {activeAdvancedCount > 0 && (
+                <Badge className='ml-0.5 size-5 justify-center p-0 text-[10px]'>
+                  {activeAdvancedCount}
+                </Badge>
+              )}
+              <ChevronDown
+                className={cn(
+                  'size-3.5 transition-transform duration-200',
+                  advancedOpen && 'rotate-180'
+                )}
+              />
+            </Button>
+          )}
+
+          <SearchButton
+            loading={props.searchLoading}
+            onClick={props.onSearch}
+          />
+          <Button
+            type='button'
+            variant='outline'
+            onClick={props.onReset}
+            disabled={!props.hasActiveFilters}
+          >
+            {t('Reset')}
+          </Button>
+          <DataTableViewOptions table={props.table} />
         </div>
       </div>
     </div>

@@ -1,14 +1,14 @@
 {
   "owner": "hud",
-  "pid": 52040,
-  "cwd": "/Users/libo/Work/projects/code/tools/new-api-self",
-  "heartbeat_at": "2026-07-05T07:58:30.013Z",
+  "pid": 37162,
+  "cwd": "/Users/libo/Work/projects/code/tools/new-api",
+  "heartbeat_at": "2026-07-05T09:04:43.306Z",
   "cooldown_ms": 5000,
-  "jitter_ms": 184,
-  "skip_count": 348937,
+  "jitter_ms": 18,
+  "skip_count": 232075,
   "last_status": "skipped",
   "last_reason": "rate_limited",
-  "last_spawn_at": "2026-07-05T07:58:29.060Z",
-  "last_skip_at": "2026-07-05T07:58:30.013Z",
-  "next_allowed_at": "2026-07-05T07:58:34.244Z"
+  "last_spawn_at": "2026-07-05T09:04:42.315Z",
+  "last_skip_at": "2026-07-05T09:04:43.306Z",
+  "next_allowed_at": "2026-07-05T09:04:47.333Z"
 }

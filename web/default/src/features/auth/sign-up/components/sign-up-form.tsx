@@ -171,7 +171,7 @@ export function SignUpForm({
       } else {
         toast.error(res?.message || t('Failed to create account'))
       }
-    } catch (_error) {
+    } catch {
       // Errors are handled by global interceptor
     } finally {
       setIsLoading(false)
@@ -209,17 +209,32 @@ export function SignUpForm({
     try {
       const res = await wechatLoginByCode(wechatCode)
       if (res?.success) {
-        await handleLoginSuccess(res.data as { id?: number } | null)
-        toast.success(t('Signed in via WeChat'))
-        handleWeChatDialogChange(false)
+        const signedIn = await handleLoginSuccess(
+          res.data as { id?: number } | null
+        )
+        if (signedIn) {
+          toast.success(t('Signed in via WeChat'))
+          handleWeChatDialogChange(false)
+        } else {
+          toast.error(t('Session expired!'))
+        }
       } else {
         toast.error(res?.message || t('Login failed'))
       }
-    } catch (_error) {
+    } catch {
       toast.error(t('Login failed'))
     } finally {
       setIsWeChatSubmitting(false)
     }
+  }
+
+  let verificationCodeButtonContent: React.ReactNode = t('Send code')
+  if (isActive) {
+    verificationCodeButtonContent = t('Resend ({{seconds}}s)', {
+      seconds: secondsLeft,
+    })
+  } else if (isSendingCode) {
+    verificationCodeButtonContent = <Loader2 className='h-4 w-4 animate-spin' />
   }
 
   return (
@@ -322,13 +337,7 @@ export function SignUpForm({
                 }
                 onClick={handleSendVerificationCode}
               >
-                {isActive ? (
-                  t('Resend ({{seconds}}s)', { seconds: secondsLeft })
-                ) : isSendingCode ? (
-                  <Loader2 className='h-4 w-4 animate-spin' />
-                ) : (
-                  t('Send code')
-                )}
+                {verificationCodeButtonContent}
               </Button>
             </div>
           </>

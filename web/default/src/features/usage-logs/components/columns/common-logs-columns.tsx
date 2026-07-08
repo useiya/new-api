@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState } from 'react'
-import { type ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef } from '@tanstack/react-table'
 import { CircleAlert, GitBranch, Sparkles, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
@@ -68,6 +68,12 @@ interface DetailSegment {
   text: string
   muted?: boolean
   danger?: boolean
+}
+
+function getDetailSegmentClassName(segment: DetailSegment): string {
+  if (segment.muted) return 'text-muted-foreground/60'
+  if (segment.danger) return 'text-red-600 dark:text-red-400'
+  return 'text-foreground'
 }
 
 function formatRatioCompact(ratio: number | undefined): string {
@@ -204,10 +210,11 @@ function buildDetailSegments(
       })
     }
   } else {
-    const isPerCall = isPerCallBilling(other.model_price)
+    const modelPrice = other.model_price
+    const isPerCall = modelPrice != null && isPerCallBilling(modelPrice)
     if (isPerCall) {
       segments.push({
-        text: `${t('Per-call')} · ${formatBillingCurrencyFromUSD(other.model_price!, priceOpts)}`,
+        text: `${t('Per-call')} · ${formatBillingCurrencyFromUSD(modelPrice, priceOpts)}`,
       })
     } else if (other.model_ratio != null) {
       const inputPriceUSD = other.model_ratio * 2.0
@@ -324,6 +331,32 @@ export function useCommonLogsColumns(
           const segments = buildDetailSegments(log, other, t)
           const primary = segments[0]
           const hasMore = segments.length > 1
+          let preview = (
+            <span className='text-muted-foreground/40'>—</span>
+          )
+          if (primary) {
+            preview = (
+              <span
+                className={cn(
+                  'truncate leading-snug group-hover:underline',
+                  getDetailSegmentClassName(primary)
+                )}
+              >
+                {primary.text}
+                {hasMore && (
+                  <span className='text-muted-foreground/40 ml-0.5'>
+                    +{segments.length - 1}
+                  </span>
+                )}
+              </span>
+            )
+          } else if (log.content) {
+            preview = (
+              <span className='truncate group-hover:underline'>
+                {log.content}
+              </span>
+            )
+          }
 
           return (
             <>
@@ -333,31 +366,7 @@ export function useCommonLogsColumns(
                 onClick={() => setDialogOpen(true)}
                 title={t('Click to view full details')}
               >
-                {primary ? (
-                  <span
-                    className={cn(
-                      'truncate leading-snug group-hover:underline',
-                      primary.muted
-                        ? 'text-muted-foreground/60'
-                        : primary.danger
-                          ? 'text-red-600 dark:text-red-400'
-                          : 'text-foreground'
-                    )}
-                  >
-                    {primary.text}
-                    {hasMore && (
-                      <span className='text-muted-foreground/40 ml-0.5'>
-                        +{segments.length - 1}
-                      </span>
-                    )}
-                  </span>
-                ) : log.content ? (
-                  <span className='truncate group-hover:underline'>
-                    {log.content}
-                  </span>
-                ) : (
-                  <span className='text-muted-foreground/40'>—</span>
-                )}
+                {preview}
               </button>
               <DetailsDialog
                 log={log}
@@ -423,13 +432,6 @@ export function useCommonLogsColumns(
 
           const other = parseLogOther(log.other)
           const affinity = other?.admin_info?.channel_affinity
-          const rawUseChannel = other?.admin_info?.use_channel ?? []
-          const useChannel = Array.isArray(rawUseChannel)
-            ? rawUseChannel.map(String).filter(Boolean)
-            : []
-          const hasRetryChain = useChannel.length > 1
-          const channelChain =
-            hasRetryChain ? useChannel.join(' → ') : undefined
           const channelDisplay = log.channel_name
             ? `${log.channel_name} #${log.channel}`
             : `#${log.channel}`
@@ -469,37 +471,6 @@ export function useCommonLogsColumns(
                         aria-label={`${t('Key')} ${multiKeyIndex}`}
                       />
                     )}
-                    {hasRetryChain && (
-                      <Popover>
-                        <PopoverTrigger
-                          render={
-                            <button
-                              type='button'
-                              className='text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex size-5 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none'
-                              aria-label={t('Retry Chain')}
-                              onClick={(e) => e.stopPropagation()}
-                            />
-                          }
-                        >
-                          <GitBranch
-                            className='size-3.5 text-amber-500'
-                            aria-hidden='true'
-                          />
-                        </PopoverTrigger>
-                        <PopoverContent
-                          side='top'
-                          align='start'
-                          className='w-64 text-xs'
-                        >
-                          <div className='flex flex-col gap-1'>
-                            <p className='font-medium'>{t('Retry Chain')}</p>
-                            <p className='text-muted-foreground font-mono break-all'>
-                              {channelChain}
-                            </p>
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                    )}
                     {affinity && (
                       <button
                         type='button'
@@ -533,11 +504,6 @@ export function useCommonLogsColumns(
                     <p>
                       {sensitiveVisible ? channelDisplay : channelIdDisplay}
                     </p>
-                    {channelChain && (
-                      <p className='text-muted-foreground text-xs'>
-                        {t('Chain')}: {channelChain}
-                      </p>
-                    )}
                     {showMultiKeyIndex && (
                       <p className='text-muted-foreground text-xs'>
                         {t('Key')}: {multiKeyIndex}
@@ -686,13 +652,23 @@ export function useCommonLogsColumns(
         if (!isDisplayableLogType(log.type)) return null
 
         const modelInfo = formatModelName(log)
+        const other = parseLogOther(log.other)
+        const modelReasoningEffort = other?.reasoning_effort
 
         return (
-          <div className='flex w-fit flex-col gap-0.5'>
+          <div className='flex w-fit max-w-[180px] flex-col items-center gap-0.5'>
             <ModelBadge
               modelName={modelInfo.name}
               actualModel={modelInfo.actualModel}
             />
+            {modelReasoningEffort && (
+              <span
+                className='text-muted-foreground/60 max-w-full truncate text-center font-mono text-[11px] leading-tight'
+                title={modelReasoningEffort}
+              >
+                {modelReasoningEffort}
+              </span>
+            )}
           </div>
         )
       },
@@ -782,7 +758,7 @@ export function useCommonLogsColumns(
                     <Tooltip>
                       <TooltipTrigger
                         render={<CircleAlert className='size-3 text-red-500' />}
-                      ></TooltipTrigger>
+                      />
                       <TooltipContent>
                         <div className='space-y-0.5 text-xs'>
                           <p>
@@ -917,6 +893,30 @@ export function useCommonLogsColumns(
         const segments = buildDetailSegments(log, other, t)
         const primary = segments[0]
         const hasMore = segments.length > 1
+        let preview = <span className='text-muted-foreground/40'>—</span>
+        if (primary) {
+          preview = (
+            <span
+              className={cn(
+                'truncate leading-snug group-hover:underline',
+                getDetailSegmentClassName(primary)
+              )}
+            >
+              {primary.text}
+              {hasMore && (
+                <span className='text-muted-foreground/40 ml-0.5'>
+                  +{segments.length - 1}
+                </span>
+              )}
+            </span>
+          )
+        } else if (log.content) {
+          preview = (
+            <span className='text-muted-foreground truncate group-hover:underline'>
+              {log.content}
+            </span>
+          )
+        }
 
         return (
           <>
@@ -926,31 +926,7 @@ export function useCommonLogsColumns(
               onClick={() => setDialogOpen(true)}
               title={t('Click to view full details')}
             >
-              {primary ? (
-                <span
-                  className={cn(
-                    'truncate leading-snug group-hover:underline',
-                    primary.muted
-                      ? 'text-muted-foreground/60'
-                      : primary.danger
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-foreground'
-                  )}
-                >
-                  {primary.text}
-                  {hasMore && (
-                    <span className='text-muted-foreground/40 ml-0.5'>
-                      +{segments.length - 1}
-                    </span>
-                  )}
-                </span>
-              ) : log.content ? (
-                <span className='text-muted-foreground truncate group-hover:underline'>
-                  {log.content}
-                </span>
-              ) : (
-                <span className='text-muted-foreground/40'>—</span>
-              )}
+              {preview}
             </button>
             <DetailsDialog
               log={log}
@@ -965,6 +941,60 @@ export function useCommonLogsColumns(
       maxSize: 200,
     }
   )
+
+  if (isAdmin) {
+    columns.push({
+      id: 'retry',
+      header: t('Retry'),
+      accessorFn: (row) => row.other,
+      cell: ({ row }) => {
+        const log = row.original
+
+        if (!isDisplayableLogType(log.type)) return null
+
+        const other = parseLogOther(log.other)
+        const rawUseChannel = other?.admin_info?.use_channel ?? []
+        const useChannel = Array.isArray(rawUseChannel)
+          ? rawUseChannel.map(String).filter(Boolean)
+          : []
+
+        if (useChannel.length <= 1) {
+          return <span className='text-muted-foreground/40'>-</span>
+        }
+
+        const channelChain = useChannel.join(' → ')
+
+        return (
+          <Popover>
+            <PopoverTrigger
+              render={
+                <button
+                  type='button'
+                  className='text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex max-w-[150px] items-center gap-1 rounded-md font-mono text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none'
+                  onClick={(e) => e.stopPropagation()}
+                />
+              }
+            >
+              <GitBranch
+                className='size-3.5 shrink-0 text-amber-500'
+                aria-hidden='true'
+              />
+              <span className='truncate'>{channelChain}</span>
+            </PopoverTrigger>
+            <PopoverContent side='top' align='start' className='w-64 text-xs'>
+              <div className='flex flex-col gap-1'>
+                <p className='font-medium'>{t('Retry Chain')}</p>
+                <p className='text-muted-foreground font-mono break-all'>
+                  {channelChain}
+                </p>
+              </div>
+            </PopoverContent>
+          </Popover>
+        )
+      },
+      size: 160,
+    })
+  }
 
   return columns
 }

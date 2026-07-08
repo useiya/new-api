@@ -320,6 +320,9 @@ func validateOptionBeforePersist(key string, value string) error {
 	switch key {
 	case "TopupGroupRatio":
 		return common.ValidateTopupGroupRatioJSONString(value)
+	case "group_ratio_setting.group_notes":
+		groupNotes := make(map[string]string)
+		return common.Unmarshal([]byte(value), &groupNotes)
 	default:
 		return nil
 	}

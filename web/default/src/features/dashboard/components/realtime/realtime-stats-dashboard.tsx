@@ -16,8 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useCallback } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
   Clock3,
@@ -25,20 +23,29 @@ import {
   HeartPulse,
   KeyRound,
   RefreshCw,
-  Server,
   Users,
   WalletCards,
   type LucideIcon,
 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { getDashboardStats } from '@/features/dashboard/api'
+import type {
+  DashboardModelUsageStats,
+  DashboardStats,
+  DashboardUserUsageStats,
+} from '@/features/dashboard/types'
+import { getCommonHeaders } from '@/lib/api'
 import {
+  formatCompactNumber,
   formatCurrencyUSD,
   formatNumber,
   formatQuota,
   formatTokens,
 } from '@/lib/format'
+import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -48,25 +55,32 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { getDashboardStats } from '@/features/dashboard/api'
-import type {
-  DashboardModelUsageStats,
-  DashboardStats,
-  DashboardSystemStatus,
-  DashboardUserUsageStats,
-} from '@/features/dashboard/types'
 import { PanelWrapper } from '../ui/panel-wrapper'
-import { StatCard, type StatCardDetail } from '../ui/stat-card'
 
-const REALTIME_STATS_REFRESH_MS = 60_000
+const REALTIME_STATS_REFRESH_MS = 60000
+const REALTIME_STATS_STREAM_INTERVAL_SECONDS = 60
+
+type RealtimeStatMetricTone = 'destructive' | 'muted' | 'success' | 'warning'
+
+type RealtimeStatMetric = {
+  label: string
+  value: string
+  fullValue?: string
+  primary?: boolean
+  tone?: RealtimeStatMetricTone
+}
 
 type RealtimeStatCardConfig = {
   title: string
-  value: string
-  description: string
   icon: LucideIcon
-  tone: 'rose' | 'teal' | 'gray'
-  details: StatCardDetail[]
+  metrics: RealtimeStatMetric[]
+}
+
+const METRIC_TONE_CLASSES: Record<RealtimeStatMetricTone, string> = {
+  destructive: 'text-destructive',
+  muted: 'text-muted-foreground',
+  success: 'text-success',
+  warning: 'text-warning',
 }
 
 function successRate(stats?: DashboardStats | null) {
@@ -79,6 +93,18 @@ function formatPercentValue(value: number | null | undefined) {
   return `${value.toFixed(2)}%`
 }
 
+function formatCompactCurrencyUSD(value: number | null | undefined) {
+  return formatCurrencyFromUSD(value == null ? null : value, { compact: true })
+}
+
+function formatCompactQuota(quota: number | null | undefined) {
+  return formatQuotaWithCurrency(quota == null ? null : quota, {
+    compact: true,
+    digitsLarge: 2,
+    digitsSmall: 4,
+  })
+}
+
 function formatUpdatedAt(value?: string) {
   if (!value) return '-'
   const date = new Date(value)
@@ -86,12 +112,114 @@ function formatUpdatedAt(value?: string) {
   return date.toLocaleString()
 }
 
-function statusVariant(value?: string) {
-  return value === 'online' ? 'default' : 'destructive'
+function parseSseDataPayload(payload: string): DashboardStats | null {
+  const trimmed = payload.trim()
+  if (!trimmed) return null
+
+  try {
+    const parsed = JSON.parse(trimmed) as DashboardStats | string
+    if (typeof parsed === 'string') {
+      return JSON.parse(parsed) as DashboardStats
+    }
+    return parsed
+  } catch {
+    return null
+  }
 }
 
-function statusTone(value?: string) {
-  return value === 'online' ? 'text-success' : 'text-destructive'
+function parseSseBlock(block: string): DashboardStats | null {
+  const data = block
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trimStart())
+    .join('\n')
+
+  return parseSseDataPayload(data)
+}
+
+async function readDashboardStatsStream(
+  signal: AbortSignal,
+  onStats: (stats: DashboardStats) => void
+) {
+  const response = await fetch(
+    `/api/dashboard/stats/stream?interval=${REALTIME_STATS_STREAM_INTERVAL_SECONDS}`,
+    {
+      credentials: 'include',
+      headers: getCommonHeaders(),
+      signal,
+    }
+  )
+
+  if (!response.ok || !response.body) {
+    throw new Error(`Dashboard stats stream failed: ${response.status}`)
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const blocks = buffer.split(/\r?\n\r?\n/)
+    buffer = blocks.pop() ?? ''
+
+    for (const block of blocks) {
+      const stats = parseSseBlock(block)
+      if (stats) onStats(stats)
+    }
+  }
+}
+
+function CompactRealtimeStatCard(props: {
+  card: RealtimeStatCardConfig
+  error: boolean
+  loading: boolean
+}) {
+  const Icon = props.card.icon
+  const metrics = props.card.metrics
+  const gridCols = metrics.length >= 4 ? 'grid-cols-4' : 'grid-cols-3'
+
+  return (
+    <div className='console-panel p-4 sm:p-5'>
+      <div className={cn('grid items-start gap-3', gridCols)}>
+        {metrics.map((metric, index) => (
+          <div key={`${props.card.title}-${metric.label}`} className='min-w-0'>
+            <div
+              title={props.error ? undefined : (metric.fullValue ?? metric.value)}
+              className={cn(
+                'truncate font-mono text-lg leading-tight font-semibold tabular-nums',
+                metric.primary && 'text-xl sm:text-2xl',
+                metric.tone && METRIC_TONE_CLASSES[metric.tone],
+                props.loading && !props.error && 'animate-pulse',
+                props.error && 'text-muted-foreground'
+              )}
+            >
+              {props.error ? '-' : metric.value}
+            </div>
+            <div
+              className={cn(
+                'text-muted-foreground mt-1 flex min-w-0 items-center gap-1 text-xs font-medium',
+                index === 0 && 'text-foreground'
+              )}
+            >
+              {index === 0 && (
+                <Icon
+                  className='text-muted-foreground/70 size-3.5 shrink-0'
+                  aria-hidden='true'
+                />
+              )}
+              <span className='truncate' title={metric.label}>
+                {metric.label}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function UsageRow(props: {
@@ -101,87 +229,22 @@ function UsageRow(props: {
   valueClassName?: string
 }) {
   return (
-    <div className='flex items-start justify-between gap-3 border-b py-3 last:border-b-0'>
-      <div className='min-w-0'>
-        <div className='text-sm font-medium'>{props.label}</div>
-        <div className='text-muted-foreground mt-0.5 text-xs'>
+    <div className='flex items-center justify-between gap-3 border-b py-3 last:border-b-0'>
+      <div className='flex min-w-0 items-baseline gap-2'>
+        <span className='shrink-0 text-sm font-medium'>{props.label}</span>
+        <span className='text-muted-foreground truncate text-xs'>
           {props.description}
-        </div>
+        </span>
       </div>
       <div
         className={cn(
-          'font-mono text-sm font-semibold tabular-nums',
+          'shrink-0 font-mono text-sm font-semibold tabular-nums',
           props.valueClassName
         )}
       >
         {props.value}
       </div>
     </div>
-  )
-}
-
-function SystemStatusGrid(props: {
-  status?: DashboardSystemStatus
-  loading: boolean
-}) {
-  const { t } = useTranslation()
-  const status = props.status
-
-  const items = [
-    {
-      label: t('CPU Usage'),
-      value: formatPercentValue(status?.cpu_usage),
-      badge: null,
-    },
-    {
-      label: t('Memory Usage'),
-      value: formatPercentValue(status?.memory_usage),
-      badge: null,
-    },
-    {
-      label: t('Redis Status'),
-      value: status?.redis_status ?? '-',
-      badge: status?.redis_status,
-    },
-    {
-      label: t('Database Status'),
-      value: status?.db_status ?? '-',
-      badge: status?.db_status,
-    },
-  ]
-
-  return (
-    <PanelWrapper
-      title={t('System Status')}
-      description={t('Runtime health from the dashboard stats endpoint.')}
-      loading={props.loading}
-      height='h-40'
-    >
-      <div className='grid gap-2 sm:grid-cols-2'>
-        {items.map((item) => (
-          <div
-            key={item.label}
-            className='bg-muted/30 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5'
-          >
-            <span className='text-muted-foreground text-xs font-medium'>
-              {item.label}
-            </span>
-            {item.badge ? (
-              <Badge
-                variant={statusVariant(item.badge)}
-                className='font-mono capitalize'
-              >
-                {item.value}
-              </Badge>
-            ) : (
-              <span className='font-mono text-sm font-semibold tabular-nums'>
-                {item.value}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-    </PanelWrapper>
   )
 }
 
@@ -266,11 +329,11 @@ function UsersRankingTable(props: {
           {props.users.map((user) => (
             <TableRow key={user.user_id}>
               <TableCell>
-                <div className='min-w-0'>
-                  <div className='truncate font-medium'>{user.username}</div>
-                  <div className='text-muted-foreground font-mono text-xs'>
+                <div className='flex min-w-0 items-center gap-2'>
+                  <span className='truncate font-medium'>{user.username}</span>
+                  <span className='text-muted-foreground shrink-0 font-mono text-xs'>
                     #{user.user_id}
-                  </div>
+                  </span>
                 </div>
               </TableCell>
               <TableCell className='text-right font-mono'>
@@ -292,136 +355,199 @@ function UsersRankingTable(props: {
 
 export function RealtimeStatsDashboard() {
   const { t } = useTranslation()
+  const [streamStats, setStreamStats] = useState<DashboardStats | null>(null)
+  const [streamError, setStreamError] = useState(false)
   const statsQuery = useQuery({
     queryKey: ['dashboard', 'realtime-stats'],
     queryFn: () => getDashboardStats(),
-    refetchInterval: REALTIME_STATS_REFRESH_MS,
+    refetchInterval: streamError ? REALTIME_STATS_REFRESH_MS : false,
     staleTime: 0,
     retry: 1,
   })
   const { refetch } = statsQuery
 
+  useEffect(() => {
+    const controller = new AbortController()
+
+    readDashboardStatsStream(controller.signal, (nextStats) => {
+      setStreamStats(nextStats)
+      setStreamError(false)
+    }).catch((err: unknown) => {
+      if (!controller.signal.aborted && err) {
+        setStreamError(true)
+      }
+    })
+
+    return () => controller.abort()
+  }, [])
+
   const handleRefresh = useCallback(() => {
-    refetch()
+    void refetch()
+      .then((result) => {
+        if (result.data?.data) {
+          setStreamStats(result.data.data)
+        }
+      })
+      .catch(() => {
+        setStreamError(true)
+      })
   }, [refetch])
 
-  const stats = statsQuery.data?.data
+  const stats = streamStats ?? statsQuery.data?.data
   const loading = !stats && statsQuery.isLoading
-  const error = !stats && statsQuery.isError
+  const error = !stats && (statsQuery.isError || streamError)
   const rate = successRate(stats)
 
   const cards: RealtimeStatCardConfig[] = [
     {
       title: t('Users'),
-      value: formatNumber(stats?.total_users),
-      description: t('{{count}} new today', {
-        count: formatNumber(stats?.today_new_users),
-      }),
       icon: Users,
-      tone: 'teal' as const,
-      details: [
+      metrics: [
+        {
+          label: t('Users'),
+          value: formatCompactNumber(stats?.total_users),
+          fullValue: formatNumber(stats?.total_users),
+          primary: true,
+        },
+        {
+          label: t('New Today'),
+          value: formatCompactNumber(stats?.today_new_users),
+          fullValue: formatNumber(stats?.today_new_users),
+          tone: 'muted' as const,
+        },
         {
           label: t('Active Today'),
-          value: formatNumber(stats?.active_users),
+          value: formatCompactNumber(stats?.active_users),
+          fullValue: formatNumber(stats?.active_users),
           tone: 'success' as const,
         },
         {
           label: t('Disabled'),
-          value: formatNumber(stats?.disabled_users),
+          value: formatCompactNumber(stats?.disabled_users),
+          fullValue: formatNumber(stats?.disabled_users),
           tone: 'muted' as const,
         },
       ],
     },
     {
       title: t('Tokens'),
-      value: formatNumber(stats?.total_tokens),
-      description: t('Enabled token inventory'),
       icon: KeyRound,
-      tone: 'gray' as const,
-      details: [
+      metrics: [
+        {
+          label: t('Tokens'),
+          value: formatCompactNumber(stats?.total_tokens),
+          fullValue: formatNumber(stats?.total_tokens),
+          primary: true,
+        },
         {
           label: t('Active'),
-          value: formatNumber(stats?.active_tokens),
+          value: formatCompactNumber(stats?.active_tokens),
+          fullValue: formatNumber(stats?.active_tokens),
           tone: 'success' as const,
         },
         {
           label: t('Exhausted'),
-          value: formatNumber(stats?.exhausted_tokens),
+          value: formatCompactNumber(stats?.exhausted_tokens),
+          fullValue: formatNumber(stats?.exhausted_tokens),
           tone: 'warning' as const,
         },
       ],
     },
     {
       title: t('Requests'),
-      value: formatNumber(stats?.today_requests),
-      description: t('{{count}} in current hour', {
-        count: formatNumber(stats?.hourly_requests),
-      }),
       icon: Activity,
-      tone: 'teal' as const,
-      details: [
+      metrics: [
+        {
+          label: t('Requests'),
+          value: formatCompactNumber(stats?.today_requests),
+          fullValue: formatNumber(stats?.today_requests),
+          primary: true,
+        },
+        {
+          label: t('Current Hour'),
+          value: formatCompactNumber(stats?.hourly_requests),
+          fullValue: formatNumber(stats?.hourly_requests),
+          tone: 'muted' as const,
+        },
         {
           label: t('Success Rate'),
           value: formatPercentValue(rate),
+          fullValue: formatPercentValue(rate),
           tone: rate != null && rate >= 95 ? 'success' : 'warning',
         },
         {
           label: t('Failed Today'),
-          value: formatNumber(stats?.failed_requests),
+          value: formatCompactNumber(stats?.failed_requests),
+          fullValue: formatNumber(stats?.failed_requests),
           tone: stats?.failed_requests ? 'destructive' : 'muted',
         },
       ],
     },
     {
       title: t('Quota'),
-      value: formatQuota(stats?.remaining_quota ?? 0),
-      description: t('Remaining quota'),
       icon: WalletCards,
-      tone: 'gray' as const,
-      details: [
+      metrics: [
+        {
+          label: t('Remaining quota'),
+          value: formatCompactQuota(stats?.remaining_quota),
+          fullValue: formatQuota(stats?.remaining_quota ?? 0),
+          primary: true,
+        },
         {
           label: t('Used'),
-          value: formatQuota(stats?.used_quota ?? 0),
+          value: formatCompactQuota(stats?.used_quota),
+          fullValue: formatQuota(stats?.used_quota ?? 0),
         },
         {
           label: t('Today'),
-          value: formatQuota(stats?.today_quota ?? 0),
+          value: formatCompactQuota(stats?.today_quota),
+          fullValue: formatQuota(stats?.today_quota ?? 0),
           tone: 'warning' as const,
         },
       ],
     },
     {
       title: t('Cost'),
-      value: formatCurrencyUSD(stats?.today_cost),
-      description: t('Today estimated cost'),
       icon: Gauge,
-      tone: 'rose' as const,
-      details: [
+      metrics: [
+        {
+          label: t('Today estimated cost'),
+          value: formatCompactCurrencyUSD(stats?.today_cost),
+          fullValue: formatCurrencyUSD(stats?.today_cost),
+          primary: true,
+        },
         {
           label: t('Total Cost'),
-          value: formatCurrencyUSD(stats?.total_cost),
+          value: formatCompactCurrencyUSD(stats?.total_cost),
+          fullValue: formatCurrencyUSD(stats?.total_cost),
         },
         {
           label: t('Total Requests'),
-          value: formatNumber(stats?.total_requests),
+          value: formatCompactNumber(stats?.total_requests),
+          fullValue: formatNumber(stats?.total_requests),
         },
       ],
     },
     {
       title: t('Concurrency'),
-      value: formatNumber(stats?.current_concurrent),
-      description: t('Current in-flight requests'),
       icon: HeartPulse,
-      tone: 'teal' as const,
-      details: [
+      metrics: [
+        {
+          label: t('In Flight'),
+          value: formatCompactNumber(stats?.current_concurrent),
+          fullValue: formatNumber(stats?.current_concurrent),
+          primary: true,
+        },
         {
           label: t('Peak Today'),
-          value: formatNumber(stats?.today_peak_concurrent),
+          value: formatCompactNumber(stats?.today_peak_concurrent),
+          fullValue: formatNumber(stats?.today_peak_concurrent),
           tone: 'warning' as const,
         },
         {
           label: t('Channels'),
-          value: formatNumber(stats?.enabled_channels),
+          value: formatCompactNumber(stats?.enabled_channels),
+          fullValue: formatNumber(stats?.enabled_channels),
           tone: 'success' as const,
         },
       ],
@@ -432,13 +558,6 @@ export function RealtimeStatsDashboard() {
     <div className='space-y-3 sm:space-y-4'>
       <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 sm:px-4'>
         <div className='flex flex-wrap items-center gap-x-4 gap-y-1.5'>
-          <div className='flex items-center gap-1.5'>
-            <Server
-              className='text-muted-foreground/60 size-3.5'
-              aria-hidden='true'
-            />
-            <span className='text-sm font-semibold'>{t('Realtime Stats')}</span>
-          </div>
           <div className='text-muted-foreground flex items-center gap-1.5 text-xs'>
             <Clock3 className='size-3' aria-hidden='true' />
             <span>
@@ -447,9 +566,11 @@ export function RealtimeStatsDashboard() {
               })}
             </span>
           </div>
-          <Badge variant={stats?.cache_hit ? 'secondary' : 'outline'}>
-            {stats?.cache_hit ? t('Cache Hit') : t('Live Data')}
-          </Badge>
+          <span className='text-muted-foreground text-xs'>
+            {t('Refresh interval: {{seconds}}s', {
+              seconds: REALTIME_STATS_REFRESH_MS / 1000,
+            })}
+          </span>
         </div>
         <Button
           type='button'
@@ -475,20 +596,12 @@ export function RealtimeStatsDashboard() {
 
       <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>
         {cards.map((card) => (
-          <div key={card.title} className='console-panel p-4 sm:p-5'>
-            <StatCard
-              {...card}
-              loading={loading}
-              error={error}
-              sparkline={[
-                stats?.today_requests ?? 0,
-                stats?.hourly_requests ?? 0,
-                stats?.success_requests ?? 0,
-                stats?.failed_requests ?? 0,
-                stats?.current_concurrent ?? 0,
-              ]}
-            />
-          </div>
+          <CompactRealtimeStatCard
+            key={card.title}
+            card={card}
+            loading={loading}
+            error={error}
+          />
         ))}
       </div>
 
@@ -532,38 +645,8 @@ export function RealtimeStatsDashboard() {
         </PanelWrapper>
       </div>
 
-      <div className='grid gap-3 xl:grid-cols-[minmax(0,1fr)_24rem]'>
-        <UsersRankingTable users={stats?.top_users ?? []} loading={loading} />
-        <SystemStatusGrid status={stats?.system_status} loading={loading} />
-      </div>
+      <UsersRankingTable users={stats?.top_users ?? []} loading={loading} />
 
-      <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs'>
-        <span>
-          {t('Refresh interval: {{seconds}}s', {
-            seconds: REALTIME_STATS_REFRESH_MS / 1000,
-          })}
-        </span>
-        <span
-          className={cn(
-            statusTone(stats?.system_status?.db_status),
-            'font-medium'
-          )}
-        >
-          {t('DB: {{status}}', {
-            status: stats?.system_status?.db_status ?? '-',
-          })}
-        </span>
-        <span
-          className={cn(
-            statusTone(stats?.system_status?.redis_status),
-            'font-medium'
-          )}
-        >
-          {t('Redis: {{status}}', {
-            status: stats?.system_status?.redis_status ?? '-',
-          })}
-        </span>
-      </div>
     </div>
   )
 }

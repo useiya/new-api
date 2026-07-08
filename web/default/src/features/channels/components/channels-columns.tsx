@@ -103,6 +103,9 @@ function parseIonetMeta(otherInfo: string | null | undefined): null | {
   return null
 }
 
+const fullGroupBadgeClassName =
+  'h-auto min-h-5 max-w-full shrink-0 overflow-visible py-0.5 leading-tight whitespace-normal break-all [&>span]:overflow-visible [&>span]:text-clip [&>span]:whitespace-normal [&>span]:break-all [&>span]:leading-tight'
+
 /**
  * Upstream update tags (+N / -N) shown on channel name for model-fetchable channels
  */
@@ -573,7 +576,7 @@ export function useChannelsColumns(
           const id = row.getValue('id') as number
           return <TableId value={sensitiveVisible ? id : SENSITIVE_MASK} />
         },
-        size: 80,
+        size: 64,
       },
       // Name column
       {
@@ -817,7 +820,7 @@ export function useChannelsColumns(
           }
           return value.includes(String(row.getValue(id)))
         },
-        size: 220,
+        size: 200,
         enableSorting: false,
       },
 
@@ -948,7 +951,7 @@ export function useChannelsColumns(
           }
           return false
         },
-        size: 120,
+        size: 96,
         enableSorting: false,
       },
 
@@ -974,7 +977,7 @@ export function useChannelsColumns(
             />
           )
         },
-        size: 200,
+        size: 170,
         enableSorting: false,
       },
 
@@ -986,17 +989,22 @@ export function useChannelsColumns(
         cell: ({ row }) => {
           const group = row.getValue('group') as string
           const groupArray = parseGroupsList(group)
+          if (groupArray.length === 0) {
+            return <span className='text-muted-foreground text-xs'>-</span>
+          }
+
           return (
-            <BadgeListCell
-              items={groupArray.map((g) => (
+            <div className='-ml-1.5 flex max-w-full min-w-0 flex-wrap items-start gap-1 overflow-visible py-1'>
+              {groupArray.map((g) => (
                 <GroupBadge
                   key={g}
                   group={g}
                   label={sensitiveVisible ? undefined : SENSITIVE_MASK}
                   size='sm'
+                  className={fullGroupBadgeClassName}
                 />
               ))}
-            />
+            </div>
           )
         },
         filterFn: (row, id, value) => {
@@ -1007,7 +1015,8 @@ export function useChannelsColumns(
           const groupArray = parseGroupsList(group)
           return groupArray.some((g) => value.includes(g))
         },
-        size: 150,
+        minSize: 260,
+        size: 320,
         enableSorting: false,
       },
 
@@ -1031,7 +1040,7 @@ export function useChannelsColumns(
             />
           )
         },
-        size: 120,
+        size: 90,
         enableSorting: false,
       },
 
@@ -1041,7 +1050,7 @@ export function useChannelsColumns(
         header: t('Priority'),
         meta: { mobileHidden: true },
         cell: ({ row }) => <PriorityCell channel={row.original} />,
-        size: 100,
+        size: 84,
       },
 
       // Weight column
@@ -1050,7 +1059,7 @@ export function useChannelsColumns(
         header: t('Weight'),
         meta: { mobileHidden: true },
         cell: ({ row }) => <WeightCell channel={row.original} />,
-        size: 90,
+        size: 74,
         enableSorting: false,
       },
 
@@ -1059,7 +1068,7 @@ export function useChannelsColumns(
         accessorKey: 'balance',
         header: t('Used / Remaining'),
         cell: ({ row }) => <BalanceCell channel={row.original} />,
-        size: 180,
+        size: 150,
       },
 
       // Response Time column
@@ -1081,7 +1090,7 @@ export function useChannelsColumns(
             />
           )
         },
-        size: 110,
+        size: 90,
       },
 
       // Test Time column
@@ -1122,7 +1131,7 @@ export function useChannelsColumns(
             </TooltipProvider>
           )
         },
-        size: 120,
+        size: 100,
         enableSorting: false,
       },
 

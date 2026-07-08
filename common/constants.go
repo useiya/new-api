@@ -229,8 +229,15 @@ var (
 	GlobalWebRateLimitDuration int64
 
 	CriticalRateLimitEnable   bool
-	CriticalRateLimitNum            = 20
+	CriticalRateLimitNum            = 60
 	CriticalRateLimitDuration int64 = 20 * 60
+
+	LoginRateLimitNum                    = 20
+	LoginRateLimitDuration         int64 = 10 * 60
+	RegisterRateLimitNum                 = 10
+	RegisterRateLimitDuration            = int64(60 * 60)
+	PasswordResetRateLimitNum            = 5
+	PasswordResetRateLimitDuration int64 = 60 * 60
 
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60
@@ -240,45 +247,45 @@ var (
 
 	// Per-user search rate limit (applies after authentication, keyed by user ID)
 	SearchRateLimitEnable         = true
-	SearchRateLimitNum            = 10
+	SearchRateLimitNum            = 60
 	SearchRateLimitDuration int64 = 60
 
 	// Relay pre-auth rate limits (applies before TokenAuth, keyed by client IP)
 	RelayRateLimitEnabled           = true
-	RelayPreAuthRateLimitNum        = 120
+	RelayPreAuthRateLimitNum        = 600
 	RelayPreAuthRateLimitDuration   = int64(60)
-	RelayModelsRateLimitNum         = 60
+	RelayModelsRateLimitNum         = 300
 	RelayModelsRateLimitDuration    = int64(60)
-	RelayTextRateLimitNum           = 60
+	RelayTextRateLimitNum           = 300
 	RelayTextRateLimitDuration      = int64(60)
-	RelayEmbeddingRateLimitNum      = 60
+	RelayEmbeddingRateLimitNum      = 300
 	RelayEmbeddingRateLimitDuration = int64(60)
-	RelayImageRateLimitNum          = 10
+	RelayImageRateLimitNum          = 60
 	RelayImageRateLimitDuration     = int64(60)
-	RelayAudioRateLimitNum          = 10
+	RelayAudioRateLimitNum          = 60
 	RelayAudioRateLimitDuration     = int64(60)
-	RelayRealtimeRateLimitNum       = 5
+	RelayRealtimeRateLimitNum       = 30
 	RelayRealtimeRateLimitDuration  = int64(60)
-	RelayTaskRateLimitNum           = 10
+	RelayTaskRateLimitNum           = 60
 	RelayTaskRateLimitDuration      = int64(60)
 	RelayGlobalConcurrentRequests   = 0
 	RelayDownstreamEnabled          = true
 
 	RelayRequestBodyLimitEnabled = true
 	RelayModelsBodyLimitMB       = 1
-	RelayTextBodyLimitMB         = 8
-	RelayEmbeddingBodyLimitMB    = 8
-	RelayImageBodyLimitMB        = 32
-	RelayAudioBodyLimitMB        = 64
-	RelayRealtimeBodyLimitMB     = 4
-	RelayTaskBodyLimitMB         = 32
+	RelayTextBodyLimitMB         = 32
+	RelayEmbeddingBodyLimitMB    = 16
+	RelayImageBodyLimitMB        = 64
+	RelayAudioBodyLimitMB        = 128
+	RelayRealtimeBodyLimitMB     = 16
+	RelayTaskBodyLimitMB         = 64
 
 	CompressedRequestGuardEnabled = true
 	CompressedRequestMaxRatio     = 80
 
 	RelayActiveConnectionLimitEnabled = true
-	RelayRealtimeActiveConnLimit      = 2
-	RelayStreamActiveConnLimit        = 10
+	RelayRealtimeActiveConnLimit      = 10
+	RelayStreamActiveConnLimit        = 50
 
 	RelayAttackModeEnabled           = false
 	AttackModeRateLimitPercent       = 50

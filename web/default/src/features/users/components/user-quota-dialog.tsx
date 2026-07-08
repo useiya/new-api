@@ -33,6 +33,7 @@ interface UserQuotaDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   userId: number
+  username: string
   currentQuota: number
   onSuccess: () => void
 }
@@ -47,7 +48,7 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
 
-  const amountValue = parseFloat(amount) || 0
+  const amountValue = Number.parseFloat(amount) || 0
   const quotaValue = parseQuotaFromDollars(Math.abs(amountValue))
 
   const getPreviewText = () => {
@@ -107,6 +108,12 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
     ? t('Enter amount in tokens')
     : t('Enter amount in {{currency}}', { currency: currencyLabel })
 
+  const modeLabels = {
+    add: t('Add'),
+    subtract: t('Subtract'),
+    override: t('Override'),
+  } satisfies Record<QuotaAdjustMode, string>
+
   return (
     <Dialog
       open={props.open}
@@ -127,6 +134,17 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
       }
     >
       <div className='space-y-4'>
+        <div className='bg-muted/50 grid gap-3 rounded-md border p-3 text-sm sm:grid-cols-2'>
+          <div className='space-y-1'>
+            <div className='text-muted-foreground text-xs'>{t('User ID')}</div>
+            <div className='font-medium'>{props.userId}</div>
+          </div>
+          <div className='space-y-1'>
+            <div className='text-muted-foreground text-xs'>{t('Username')}</div>
+            <div className='font-medium break-all'>{props.username}</div>
+          </div>
+        </div>
+
         <div className='text-muted-foreground text-sm'>{getPreviewText()}</div>
 
         <div className='space-y-2'>
@@ -147,11 +165,7 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
                   setAmount('')
                 }}
               >
-                {m === 'add'
-                  ? t('Add')
-                  : m === 'subtract'
-                    ? t('Subtract')
-                    : t('Override')}
+                {modeLabels[m]}
               </Button>
             ))}
           </div>

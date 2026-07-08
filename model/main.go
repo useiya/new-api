@@ -54,6 +54,10 @@ var DB *gorm.DB
 
 var LOG_DB *gorm.DB
 
+func init() {
+	initCol()
+}
+
 func createRootAccountIfNeed() error {
 	var user User
 	//if user.Status != common.UserStatusEnabled {

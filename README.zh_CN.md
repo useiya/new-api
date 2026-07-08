@@ -391,11 +391,28 @@ docker run --name new-api -d --restart always \
 
 </details>
 
+<details>
+<summary><strong>方式 4：1Panel + OpenResty（多实例 / 优雅停机）</strong></summary>
+
+适用于：
+
+- 1Panel 容器管理
+- OpenResty 反向代理
+- 单机多实例滚动发布
+
+推荐使用带优雅停机参数的 `docker run` 启动容器，并在发布时使用 1Panel 的 **停止** 按钮（不要使用 **暂停** 或 **强制停止**）。
+
+📖 [部署与优雅停机说明](./docs/installation/1Panel.md)
+
+</details>
+
 ### ⚠️ 多机部署注意事项
 
 > [!WARNING]
 > - **必须设置** `SESSION_SECRET` - 否则登录状态不一致
 > - **公用 Redis 必须设置** `CRYPTO_SECRET` - 否则数据无法解密
+> - **仅允许一台实例使用** `NODE_TYPE=master` - 其它实例请设置为 `NODE_TYPE=slave`
+> - **建议设置** `NODE_NAME` - 便于多实例审计和节点识别
 
 ### 🔄 渠道重试与缓存
 

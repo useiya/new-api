@@ -26,8 +26,8 @@ import {
   ChevronsRight,
   Clock,
 } from 'lucide-react'
-import type { DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
+import type { DateRange } from 'react-day-picker'
 import dayjs from '@/lib/dayjs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,11 @@ interface CompactDateTimeRangePickerProps {
   end?: Date
   onChange: (range: { start?: Date; end?: Date }) => void
   className?: string
+}
+
+interface MonthCell {
+  key: string
+  date?: Date
 }
 
 function toDateRange(start?: Date, end?: Date): DateRange | undefined {
@@ -79,21 +84,27 @@ function isDayBetween(date: Date, from?: Date, to?: Date): boolean {
   )
 }
 
-function monthCells(month: dayjs.Dayjs): Array<Date | undefined> {
+function monthCells(month: dayjs.Dayjs): MonthCell[] {
   const monthStart = month.startOf('month')
+  const monthKey = monthStart.format('YYYY-MM')
   const leadingBlanks = monthStart.day()
   const daysInMonth = monthStart.daysInMonth()
-  const cells: Array<Date | undefined> = Array.from(
+  const cells: MonthCell[] = Array.from(
     { length: leadingBlanks },
-    () => undefined
+    (_, blank) => ({ key: `${monthKey}-leading-${blank}` })
   )
 
   for (let day = 1; day <= daysInMonth; day += 1) {
-    cells.push(monthStart.date(day).toDate())
+    const date = monthStart.date(day)
+    cells.push({ key: date.format('YYYY-MM-DD'), date: date.toDate() })
   }
 
   const trailingBlanks = (7 - (cells.length % 7)) % 7
-  cells.push(...Array.from({ length: trailingBlanks }, () => undefined))
+  cells.push(
+    ...Array.from({ length: trailingBlanks }, (_, blank) => ({
+      key: `${monthKey}-trailing-${blank}`,
+    }))
+  )
   return cells
 }
 
@@ -109,7 +120,9 @@ export function CompactDateTimeRangePicker({
     toDateRange(start, end)
   )
   const [draftStartTime, setDraftStartTime] = useState(toTimeValue(start))
-  const [draftEndTime, setDraftEndTime] = useState(toTimeValue(end, '23:59:59'))
+  const [draftEndTime, setDraftEndTime] = useState(
+    toTimeValue(end, '23:59:59')
+  )
   const [visibleMonth, setVisibleMonth] = useState(() =>
     dayjs(start ?? new Date()).startOf('month')
   )
@@ -209,11 +222,15 @@ export function CompactDateTimeRangePicker({
   const endDateText = draftRange?.to
     ? dayjs(draftRange.to).format('YYYY-MM-DD')
     : '---- -- --'
-  const weekdayLabels = Array.from({ length: 7 }, (_, index) =>
-    new Intl.DateTimeFormat(i18n.language, { weekday: 'narrow' }).format(
-      new Date(2026, 5, index + 7)
-    )
-  )
+  const weekdayLabels = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(2026, 5, index + 7)
+    return {
+      key: dayjs(date).format('YYYY-MM-DD'),
+      label: new Intl.DateTimeFormat(i18n.language, {
+        weekday: 'narrow',
+      }).format(date),
+    }
+  })
 
   const renderMonthPanel = (month: dayjs.Dayjs, offset: number) => {
     const setPanelMonth = (nextMonth: dayjs.Dayjs) => {
@@ -226,7 +243,7 @@ export function CompactDateTimeRangePicker({
 
     return (
       <div className='flex min-w-0 flex-col gap-3'>
-        <div className='grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-2'>
+        <div className='grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-1'>
           <button
             type='button'
             className='text-muted-foreground hover:text-foreground flex size-7 items-center justify-center rounded-md'
@@ -264,16 +281,17 @@ export function CompactDateTimeRangePicker({
           </button>
         </div>
 
-        <div className='text-muted-foreground grid grid-cols-7 border-b pb-2 text-center text-sm font-semibold'>
-          {weekdayLabels.map((weekday, index) => (
-            <div key={`${weekday}-${index}`}>{weekday}</div>
+        <div className='grid grid-cols-7 border-b pb-2 text-center text-xs font-semibold text-muted-foreground'>
+          {weekdayLabels.map((weekday) => (
+            <div key={weekday.key}>{weekday.label}</div>
           ))}
         </div>
 
         <div className='grid grid-cols-7 gap-y-1 text-center text-sm tabular-nums'>
-          {monthCells(month).map((date, index) => {
+          {monthCells(month).map((cell) => {
+            const date = cell.date
             if (!date) {
-              return <div key={`blank-${index}`} className='h-8' />
+              return <div key={cell.key} className='h-8' />
             }
 
             const selectedStart = isSameDay(date, draftRange?.from)
@@ -282,10 +300,10 @@ export function CompactDateTimeRangePicker({
 
             return (
               <button
-                key={date.toISOString()}
+                key={cell.key}
                 type='button'
                 className={cn(
-                  'hover:bg-muted mx-auto flex size-8 items-center justify-center rounded-md',
+                  'mx-auto flex size-8 items-center justify-center rounded-md hover:bg-muted',
                   inRange && 'w-full rounded-none bg-blue-50',
                   (selectedStart || selectedEnd) &&
                     'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground'
@@ -321,15 +339,14 @@ export function CompactDateTimeRangePicker({
       </PopoverTrigger>
       <PopoverContent
         align='start'
-        className='w-[min(640px,calc(100vw-2rem))] overflow-hidden p-0'
+        className='w-[min(380px,calc(100vw-1rem))] overflow-hidden p-0'
       >
         <div className='flex flex-col'>
-          <div className='grid grid-cols-1 gap-5 p-4 md:grid-cols-2'>
+          <div className='p-3'>
             {renderMonthPanel(visibleMonth, 0)}
-            {renderMonthPanel(visibleMonth.add(1, 'month'), 1)}
           </div>
 
-          <div className='border-border grid gap-0 border-t md:grid-cols-2'>
+          <div className='border-border grid gap-0 border-t'>
             <div className='flex min-w-0 items-center gap-2 px-4 py-2.5'>
               <CalendarIcon className='text-foreground size-4 shrink-0' />
               <span className='text-sm font-semibold tabular-nums'>
@@ -341,10 +358,10 @@ export function CompactDateTimeRangePicker({
                 step='1'
                 value={draftStartTime}
                 onChange={(event) => handleStartTimeChange(event.target.value)}
-                className='h-7 w-[92px] border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0'
+                className='h-7 w-[96px] border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0'
               />
             </div>
-            <div className='border-border flex min-w-0 items-center gap-2 border-t px-4 py-2.5 md:border-t-0 md:border-l'>
+            <div className='border-border flex min-w-0 items-center gap-2 border-t px-4 py-2.5'>
               <CalendarIcon className='text-foreground size-4 shrink-0' />
               <span className='text-sm font-semibold tabular-nums'>
                 {endDateText}
@@ -355,17 +372,17 @@ export function CompactDateTimeRangePicker({
                 step='1'
                 value={draftEndTime}
                 onChange={(event) => handleEndTimeChange(event.target.value)}
-                className='h-7 w-[92px] border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0'
+                className='h-7 w-[96px] border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0'
               />
             </div>
           </div>
 
-          <div className='border-border grid grid-cols-2 gap-2 border-t p-2.5 sm:grid-cols-5'>
+          <div className='border-border grid grid-cols-2 gap-2 border-t p-2 sm:grid-cols-5'>
             <Button
               type='button'
               variant='secondary'
               size='sm'
-              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
+              className='h-8 rounded-lg px-2 text-xs font-semibold'
               onClick={() => applyPreset('today')}
             >
               {t('Today')}
@@ -374,7 +391,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
+              className='h-8 rounded-lg px-2 text-xs font-semibold'
               onClick={() => applyPreset('7d')}
             >
               {t('Last 7 days')}
@@ -383,7 +400,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
+              className='h-8 rounded-lg px-2 text-xs font-semibold'
               onClick={() => applyPreset('week')}
             >
               {t('Current week')}
@@ -392,7 +409,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
+              className='h-8 rounded-lg px-2 text-xs font-semibold'
               onClick={() => applyPreset('30d')}
             >
               {t('Last 30 days')}
@@ -401,7 +418,7 @@ export function CompactDateTimeRangePicker({
               type='button'
               variant='secondary'
               size='sm'
-              className='h-8 rounded-lg px-2.5 text-sm font-semibold'
+              className='h-8 rounded-lg px-2 text-xs font-semibold'
               onClick={() => applyPreset('month')}
             >
               {t('Current month')}

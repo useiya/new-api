@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/types"
 
@@ -29,6 +30,28 @@ func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm
 		return tx.Where(condition, pattern), nil
 	}
 	return tx.Where(column+" = ?", value), nil
+}
+
+func applyExcludedLogTextFilters(tx *gorm.DB, column string, values string) (*gorm.DB, error) {
+	if values == "" {
+		return tx, nil
+	}
+	for _, value := range strings.Split(values, ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if strings.Contains(value, "%") {
+			condition, pattern, err := buildLogLikeCondition(column, value)
+			if err != nil {
+				return nil, err
+			}
+			tx = tx.Where("NOT ("+condition+")", pattern)
+			continue
+		}
+		tx = tx.Where(column+" <> ?", value)
+	}
+	return tx, nil
 }
 
 func buildLogLikeCondition(column string, value string) (string, string, error) {
@@ -58,10 +81,10 @@ func sanitizeClickHouseLikePattern(input string) (string, error) {
 }
 
 type Log struct {
-	Id                int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
-	UserId            int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
-	CreatedAt         int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
-	Type              int    `json:"type" gorm:"index:idx_created_at_type"`
+	Id                int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2;index:idx_logs_type_created_at_id,priority:3;index:idx_logs_user_type_id,priority:3"`
+	UserId            int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1;index:idx_logs_user_type_id,priority:1"`
+	CreatedAt         int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type;index:idx_logs_type_created_at_id,priority:2"`
+	Type              int    `json:"type" gorm:"index:idx_created_at_type;index:idx_logs_type_created_at_id,priority:1;index:idx_logs_user_type_id,priority:2"`
 	Content           string `json:"content"`
 	Username          string `json:"username" gorm:"index;index:index_username_model_name,priority:2;default:''"`
 	TokenName         string `json:"token_name" gorm:"index;default:''"`
@@ -83,6 +106,7 @@ type Log struct {
 
 // don't use iota, avoid change log type value
 const (
+	LogTypeUnset   = -1
 	LogTypeUnknown = 0
 	LogTypeTopup   = 1
 	LogTypeConsume = 2
@@ -97,6 +121,9 @@ const (
 	LogRequestModeRequest    = "request"
 	LogRequestModeNonRequest = "non_request"
 )
+
+var requestLogTypes = []int{LogTypeConsume, LogTypeError}
+var nonRequestLogTypes = []int{LogTypeUnknown, LogTypeTopup, LogTypeManage, LogTypeSystem, LogTypeRefund, LogTypeLogin}
 
 func ensureLogRequestId(log *Log) {
 	if log != nil && log.RequestId == "" {
@@ -227,13 +254,19 @@ func RecordLoginLog(userId int, username string, content string, ip string, acti
 }
 
 // RecordOperationAuditLog 记录管理/高危操作审计日志（type=LogTypeManage）。
-// logUserId 为日志归属者，管理审计日志应归属实际操作者；目标资源/用户放入
-// action params。username 内部按 logUserId 查询。content 为英文兜底文本（导出/经典前端用）。
+// logUserId 为日志归属者；目标资源/用户和操作者信息放入 action params/adminInfo。
+// username 内部按 logUserId 查询，若目标用户已删除则可从 params.username 兜底。
+// content 为英文兜底文本（导出/经典前端用）。
 // action+params 写入 Other.op，供前端本地化渲染（普通用户可见，不含敏感信息）。
 // adminInfo 存放操作者身份（写入 Other.admin_info，普通用户查询时剥离）；
 // auditInfo 存放路由/方法/结果等中间件兜底信息（写入 Other.audit_info，普通用户查询时剥离）。
 func RecordOperationAuditLog(logUserId int, content string, ip string, action string, params map[string]interface{}, adminInfo map[string]interface{}, auditInfo map[string]interface{}) {
 	username, _ := GetUsernameById(logUserId, false)
+	if username == "" {
+		if paramUsername, ok := params["username"].(string); ok {
+			username = paramUsername
+		}
+	}
 	other := map[string]interface{}{
 		"op": buildOpField(action, params),
 	}
@@ -285,10 +318,19 @@ func RecordTopupLog(userId int, content string, callerIp string, paymentMethod s
 	}
 }
 
+func getLogUsername(c *gin.Context, userId int) string {
+	username := c.GetString("username")
+	if username != "" || userId <= 0 {
+		return username
+	}
+	username, _ = GetUsernameById(userId, false)
+	return username
+}
+
 func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int,
 	isStream bool, group string, other map[string]interface{}) {
 	logger.LogInfo(c, fmt.Sprintf("record error log: userId=%d, channelId=%d, modelName=%s, tokenName=%s, content=%s", userId, channelId, modelName, tokenName, common.LocalLogPreview(content)))
-	username := c.GetString("username")
+	username := getLogUsername(c, userId)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	otherStr := common.MapToJsonStr(other)
@@ -328,7 +370,9 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 	err := createLog(log)
 	if err != nil {
 		logger.LogError(c, "failed to record log: "+err.Error())
+		return
 	}
+	common.SetContextKey(c, constant.ContextKeyRelayRequestLogged, true)
 }
 
 type RecordConsumeLogParams struct {
@@ -351,7 +395,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		return
 	}
 	logger.LogInfo(c, fmt.Sprintf("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
-	username := c.GetString("username")
+	username := getLogUsername(c, userId)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
@@ -392,6 +436,8 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	err := createLog(log)
 	if err != nil {
 		logger.LogError(c, "failed to record log: "+err.Error())
+	} else {
+		common.SetContextKey(c, constant.ContextKeyRelayRequestLogged, true)
 	}
 	if common.DataExportEnabled {
 		gopool.Go(func() {
@@ -476,27 +522,33 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 }
 
 func applyLogTypeFilter(tx *gorm.DB, logType int, excludeLogType int, requestMode string) *gorm.DB {
-	if logType != LogTypeUnknown {
+	if logType != LogTypeUnset {
 		return tx.Where("logs.type = ?", logType)
-	}
-	if excludeLogType != LogTypeUnknown {
-		return tx.Where("logs.type <> ?", excludeLogType)
 	}
 	switch requestMode {
 	case LogRequestModeRequest:
-		return tx.Where("logs.type IN ?", []int{LogTypeConsume, LogTypeError})
+		tx = tx.Where("logs.type IN ?", requestLogTypes)
 	case LogRequestModeNonRequest:
-		return tx.Where("logs.type NOT IN ?", []int{LogTypeConsume, LogTypeError})
+		tx = tx.Where("logs.type IN ?", nonRequestLogTypes)
+	}
+	if excludeLogType != LogTypeUnset {
+		tx = tx.Where("logs.type <> ?", excludeLogType)
 	}
 	return tx
 }
 
-func GetAllLogs(logType int, excludeLogType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string) (logs []*Log, total int64, err error) {
+func GetAllLogs(logType int, excludeLogType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, modelNameNotLike string, userId int, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, upstreamRequestId string) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	tx = applyLogTypeFilter(LOG_DB, logType, excludeLogType, requestMode)
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
 		return nil, 0, err
+	}
+	if tx, err = applyExcludedLogTextFilters(tx, "logs.model_name", modelNameNotLike); err != nil {
+		return nil, 0, err
+	}
+	if userId > 0 {
+		tx = tx.Where("logs.user_id = ?", userId)
 	}
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.username", username); err != nil {
 		return nil, 0, err
@@ -583,11 +635,14 @@ func GetAllLogs(logType int, excludeLogType int, requestMode string, startTimest
 
 const logSearchCountLimit = 10000
 
-func GetUserLogs(userId int, logType int, excludeLogType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string) (logs []*Log, total int64, err error) {
+func GetUserLogs(userId int, logType int, excludeLogType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, modelNameNotLike string, tokenName string, startIdx int, num int, group string, requestId string, upstreamRequestId string) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	tx = applyLogTypeFilter(LOG_DB.Where("logs.user_id = ?", userId), logType, excludeLogType, requestMode)
 
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", modelName); err != nil {
+		return nil, 0, err
+	}
+	if tx, err = applyExcludedLogTextFilters(tx, "logs.model_name", modelNameNotLike); err != nil {
 		return nil, 0, err
 	}
 	if tokenName != "" {
@@ -634,17 +689,16 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-func SumUsedQuota(logType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
-	tx := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("COALESCE(sum(quota), 0) quota")
-	tokenQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) token")
+func SumUsedQuota(logType int, requestMode string, startTimestamp int64, endTimestamp int64, modelName string, modelNameNotLike string, userId int, username string, tokenName string, channel int, group string) (stat Stat, err error) {
+	tx := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnset, requestMode).
+		Select("COALESCE(sum(quota), 0) quota, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) token")
+	rpmTpmQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnset, requestMode).Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
 
-	// 为rpm和tpm创建单独的查询
-	rpmTpmQuery := applyLogTypeFilter(LOG_DB.Table("logs"), logType, LogTypeUnknown, requestMode).Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
-
-	if tx, err = applyExplicitLogTextFilter(tx, "username", username); err != nil {
-		return stat, err
+	if userId > 0 {
+		tx = tx.Where("user_id = ?", userId)
+		rpmTpmQuery = rpmTpmQuery.Where("user_id = ?", userId)
 	}
-	if tokenQuery, err = applyExplicitLogTextFilter(tokenQuery, "username", username); err != nil {
+	if tx, err = applyExplicitLogTextFilter(tx, "username", username); err != nil {
 		return stat, err
 	}
 	if rpmTpmQuery, err = applyExplicitLogTextFilter(rpmTpmQuery, "username", username); err != nil {
@@ -652,40 +706,37 @@ func SumUsedQuota(logType int, requestMode string, startTimestamp int64, endTime
 	}
 	if tokenName != "" {
 		tx = tx.Where("token_name = ?", tokenName)
-		tokenQuery = tokenQuery.Where("token_name = ?", tokenName)
 		rpmTpmQuery = rpmTpmQuery.Where("token_name = ?", tokenName)
 	}
 	if startTimestamp != 0 {
 		tx = tx.Where("created_at >= ?", startTimestamp)
-		tokenQuery = tokenQuery.Where("created_at >= ?", startTimestamp)
 	}
 	if endTimestamp != 0 {
 		tx = tx.Where("created_at <= ?", endTimestamp)
-		tokenQuery = tokenQuery.Where("created_at <= ?", endTimestamp)
 	}
 	if tx, err = applyExplicitLogTextFilter(tx, "model_name", modelName); err != nil {
-		return stat, err
-	}
-	if tokenQuery, err = applyExplicitLogTextFilter(tokenQuery, "model_name", modelName); err != nil {
 		return stat, err
 	}
 	if rpmTpmQuery, err = applyExplicitLogTextFilter(rpmTpmQuery, "model_name", modelName); err != nil {
 		return stat, err
 	}
+	if tx, err = applyExcludedLogTextFilters(tx, "model_name", modelNameNotLike); err != nil {
+		return stat, err
+	}
+	if rpmTpmQuery, err = applyExcludedLogTextFilters(rpmTpmQuery, "model_name", modelNameNotLike); err != nil {
+		return stat, err
+	}
 	if channel != 0 {
 		tx = tx.Where("channel_id = ?", channel)
-		tokenQuery = tokenQuery.Where("channel_id = ?", channel)
 		rpmTpmQuery = rpmTpmQuery.Where("channel_id = ?", channel)
 	}
 	if group != "" {
 		tx = tx.Where(logGroupCol+" = ?", group)
-		tokenQuery = tokenQuery.Where(logGroupCol+" = ?", group)
 		rpmTpmQuery = rpmTpmQuery.Where(logGroupCol+" = ?", group)
 	}
 
-	if logType == LogTypeUnknown && requestMode == "" {
+	if logType == LogTypeUnset && requestMode == "" {
 		tx = tx.Where("type = ?", LogTypeConsume)
-		tokenQuery = tokenQuery.Where("type = ?", LogTypeConsume)
 		rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)
 	}
 
@@ -695,10 +746,6 @@ func SumUsedQuota(logType int, requestMode string, startTimestamp int64, endTime
 	// 执行查询
 	if err := tx.Scan(&stat).Error; err != nil {
 		common.SysError("failed to query log stat: " + err.Error())
-		return stat, errors.New("查询统计数据失败")
-	}
-	if err := tokenQuery.Scan(&stat).Error; err != nil {
-		common.SysError("failed to query log token stat: " + err.Error())
 		return stat, errors.New("查询统计数据失败")
 	}
 	if err := rpmTpmQuery.Scan(&stat).Error; err != nil {

@@ -1,8 +1,12 @@
 package model
 
 import (
+	"database/sql/driver"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -11,17 +15,75 @@ import (
 	"gorm.io/gorm"
 )
 
+type TopUpAmount int64
+
+func (amount *TopUpAmount) Scan(value any) error {
+	if amount == nil {
+		return errors.New("cannot scan into nil TopUpAmount")
+	}
+	switch v := value.(type) {
+	case nil:
+		*amount = 0
+		return nil
+	case int64:
+		*amount = TopUpAmount(v)
+		return nil
+	case int:
+		*amount = TopUpAmount(v)
+		return nil
+	case int32:
+		*amount = TopUpAmount(v)
+		return nil
+	case float64:
+		if math.Trunc(v) != v {
+			return fmt.Errorf("topup amount must be an integer, got %v", v)
+		}
+		*amount = TopUpAmount(int64(v))
+		return nil
+	case []byte:
+		return amount.scanString(string(v))
+	case string:
+		return amount.scanString(v)
+	default:
+		return fmt.Errorf("cannot scan topup amount from %T", value)
+	}
+}
+
+func (amount *TopUpAmount) scanString(raw string) error {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return errors.New("topup amount is empty")
+	}
+	if parsed, err := strconv.ParseInt(text, 10, 64); err == nil {
+		*amount = TopUpAmount(parsed)
+		return nil
+	}
+	decimalAmount, err := decimal.NewFromString(text)
+	if err != nil {
+		return fmt.Errorf("parse topup amount %q: %w", raw, err)
+	}
+	if !decimalAmount.Equal(decimalAmount.Truncate(0)) {
+		return fmt.Errorf("topup amount must be an integer, got %q", raw)
+	}
+	*amount = TopUpAmount(decimalAmount.IntPart())
+	return nil
+}
+
+func (amount TopUpAmount) Value() (driver.Value, error) {
+	return int64(amount), nil
+}
+
 type TopUp struct {
-	Id              int     `json:"id"`
-	UserId          int     `json:"user_id" gorm:"index"`
-	Amount          int64   `json:"amount"`
-	Money           float64 `json:"money"`
-	TradeNo         string  `json:"trade_no" gorm:"unique;type:varchar(255);index"`
-	PaymentMethod   string  `json:"payment_method" gorm:"type:varchar(50)"`
-	PaymentProvider string  `json:"payment_provider" gorm:"type:varchar(50);default:''"`
-	CreateTime      int64   `json:"create_time"`
-	CompleteTime    int64   `json:"complete_time"`
-	Status          string  `json:"status"`
+	Id              int         `json:"id"`
+	UserId          int         `json:"user_id" gorm:"index"`
+	Amount          TopUpAmount `json:"amount" gorm:"type:bigint"`
+	Money           float64     `json:"money"`
+	TradeNo         string      `json:"trade_no" gorm:"unique;type:varchar(255);index"`
+	PaymentMethod   string      `json:"payment_method" gorm:"type:varchar(50)"`
+	PaymentProvider string      `json:"payment_provider" gorm:"type:varchar(50);default:''"`
+	CreateTime      int64       `json:"create_time"`
+	CompleteTime    int64       `json:"complete_time"`
+	Status          string      `json:"status"`
 }
 
 const (
@@ -355,7 +417,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 			dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 			quotaToAdd = int(decimal.NewFromFloat(topUp.Money).Mul(dQuotaPerUnit).IntPart())
 		} else {
-			dAmount := decimal.NewFromInt(topUp.Amount)
+			dAmount := decimal.NewFromInt(int64(topUp.Amount))
 			dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 			quotaToAdd = int(dAmount.Mul(dQuotaPerUnit).IntPart())
 		}
@@ -424,7 +486,7 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 		}
 
 		// Creem 直接使用 Amount 作为充值额度（整数）
-		quota = topUp.Amount
+		quota = int64(topUp.Amount)
 
 		// 构建更新字段，优先使用邮箱，如果邮箱为空则使用用户名
 		updateFields := map[string]interface{}{
@@ -495,7 +557,7 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
-		dAmount := decimal.NewFromInt(topUp.Amount)
+		dAmount := decimal.NewFromInt(int64(topUp.Amount))
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		quotaToAdd = int(dAmount.Mul(dQuotaPerUnit).IntPart())
 		if quotaToAdd <= 0 {
@@ -558,7 +620,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return errors.New("充值订单状态错误")
 		}
 
-		quotaToAdd = int(decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart())
+		quotaToAdd = int(decimal.NewFromInt(int64(topUp.Amount)).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart())
 		if quotaToAdd <= 0 {
 			return errors.New("无效的充值额度")
 		}

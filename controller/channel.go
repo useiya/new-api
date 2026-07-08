@@ -81,12 +81,60 @@ func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
 	return query
 }
 
-func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm.DB {
+func parseChannelTypeFilter(typeParam string) int {
+	typeParam = strings.TrimSpace(typeParam)
+	if typeParam == "" {
+		return -1
+	}
+	if t, err := strconv.Atoi(typeParam); err == nil {
+		return t
+	}
+	return -1
+}
+
+func parseChannelTypeListFilter(typeListParam string) []int {
+	if strings.TrimSpace(typeListParam) == "" {
+		return nil
+	}
+
+	seen := make(map[int]bool)
+	typeFilters := make([]int, 0)
+	for _, rawType := range strings.Split(typeListParam, ",") {
+		rawType = strings.TrimSpace(rawType)
+		if rawType == "" {
+			continue
+		}
+		channelType, err := strconv.Atoi(rawType)
+		if err != nil || seen[channelType] {
+			continue
+		}
+		seen[channelType] = true
+		typeFilters = append(typeFilters, channelType)
+	}
+	return typeFilters
+}
+
+func channelMatchesTypeFilters(channelType int, typeFilter int, excludedTypeFilters []int) bool {
+	if typeFilter >= 0 && channelType != typeFilter {
+		return false
+	}
+	for _, excludedType := range excludedTypeFilters {
+		if channelType == excludedType {
+			return false
+		}
+	}
+	return true
+}
+
+func buildChannelListQuery(group string, statusFilter int, typeFilter int, excludedTypeFilters []int) *gorm.DB {
 	query := model.DB.Model(&model.Channel{})
 	query = model.ApplyChannelGroupFilter(query, group)
 	query = applyChannelStatusFilter(query, statusFilter)
 	if typeFilter >= 0 {
 		query = query.Where("type = ?", typeFilter)
+	}
+	if len(excludedTypeFilters) > 0 {
+		query = query.Where("type NOT IN ?", excludedTypeFilters)
 	}
 	return query
 }
@@ -108,24 +156,19 @@ func GetAllChannels(c *gin.Context) {
 	// statusFilter: -1 all, 1 enabled, 0 disabled (include auto & manual)
 	statusFilter := parseStatusFilter(statusParam)
 	// type filter
-	typeStr := c.Query("type")
-	typeFilter := -1
-	if typeStr != "" {
-		if t, err := strconv.Atoi(typeStr); err == nil {
-			typeFilter = t
-		}
-	}
+	typeFilter := parseChannelTypeFilter(c.Query("type"))
+	excludedTypeFilters := parseChannelTypeListFilter(c.Query("type_not_in"))
 
 	var total int64
 
 	if enableTagMode {
-		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter, excludedTypeFilters), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 		if err != nil {
 			common.SysError("failed to get paginated tags: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取标签失败，请稍后重试"})
 			return
 		}
-		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter))
+		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter, excludedTypeFilters))
 		if err != nil {
 			common.SysError("failed to count tags: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取标签数量失败，请稍后重试"})
@@ -136,7 +179,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter, excludedTypeFilters).Where("tag = ?", *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -147,13 +190,13 @@ func GetAllChannels(c *gin.Context) {
 			channelData = append(channelData, tagChannels...)
 		}
 	} else {
-		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter).Count(&total).Error; err != nil {
+		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter, excludedTypeFilters).Count(&total).Error; err != nil {
 			common.SysError("failed to count channels: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取渠道数量失败，请稍后重试"})
 			return
 		}
 
-		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter)).
+		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter, excludedTypeFilters)).
 			Limit(pageInfo.GetPageSize()).
 			Offset(pageInfo.GetStartIdx()).
 			Omit("key").
@@ -169,7 +212,7 @@ func GetAllChannels(c *gin.Context) {
 		clearChannelInfo(datum)
 	}
 
-	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
+	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1, nil)
 	var results []struct {
 		Type  int64
 		Count int64
@@ -271,6 +314,8 @@ func SearchChannels(c *gin.Context) {
 	modelKeyword := c.Query("model")
 	statusParam := c.Query("status")
 	statusFilter := parseStatusFilter(statusParam)
+	typeFilter := parseChannelTypeFilter(c.Query("type"))
+	excludedTypeFilters := parseChannelTypeListFilter(c.Query("type_not_in"))
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
 	sortOptions := model.NewChannelSortOptions(c.Query("sort_by"), c.Query("sort_order"), idSort)
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
@@ -287,7 +332,7 @@ func SearchChannels(c *gin.Context) {
 		for _, tag := range tags {
 			if tag != nil && *tag != "" {
 				var tagChannels []*model.Channel
-				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
+				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1, nil).Where("tag = ?", *tag)).
 					Omit("key").
 					Find(&tagChannels).Error
 				if err != nil {
@@ -332,18 +377,10 @@ func SearchChannels(c *gin.Context) {
 		typeCounts[int64(channel.Type)]++
 	}
 
-	typeParam := c.Query("type")
-	typeFilter := -1
-	if typeParam != "" {
-		if tp, err := strconv.Atoi(typeParam); err == nil {
-			typeFilter = tp
-		}
-	}
-
-	if typeFilter >= 0 {
+	if typeFilter >= 0 || len(excludedTypeFilters) > 0 {
 		filtered := make([]*model.Channel, 0, len(channelData))
 		for _, ch := range channelData {
-			if ch.Type == typeFilter {
+			if channelMatchesTypeFilters(ch.Type, typeFilter, excludedTypeFilters) {
 				filtered = append(filtered, ch)
 			}
 		}

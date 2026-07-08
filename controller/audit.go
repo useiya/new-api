@@ -91,8 +91,8 @@ func recordManageAudit(c *gin.Context, action string, params map[string]interfac
 	recordManageAuditFor(c, c.GetInt("id"), action, params)
 }
 
-// recordManageAuditFor 记录一条管理审计日志，日志归属于操作者；targetUserId
-// 只表示被操作用户，用于在结构化参数中保留目标上下文。
+// recordManageAuditFor 记录一条管理审计日志，日志归属于目标用户；操作者身份
+// 写入 admin_info，普通用户查询时会被剥离，管理员仍可用于审计。
 func recordManageAuditFor(c *gin.Context, targetUserId int, action string, params map[string]interface{}) {
 	if params == nil {
 		params = map[string]interface{}{}
@@ -101,7 +101,11 @@ func recordManageAuditFor(c *gin.Context, targetUserId int, action string, param
 	if _, ok := params["target_user_id"]; !ok && targetUserId > 0 && targetUserId != operatorUserId {
 		params["target_user_id"] = targetUserId
 	}
-	model.RecordOperationAuditLog(operatorUserId, auditContentEN(action, params), c.ClientIP(), action, params, auditOperatorInfo(c), nil)
+	logUserId := targetUserId
+	if logUserId <= 0 {
+		logUserId = operatorUserId
+	}
+	model.RecordOperationAuditLog(logUserId, auditContentEN(action, params), c.ClientIP(), action, params, auditOperatorInfo(c), nil)
 	markAuditLogged(c)
 }
 

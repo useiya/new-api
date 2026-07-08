@@ -3,6 +3,7 @@ package common
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/stretchr/testify/require"
 )
@@ -37,4 +38,17 @@ func TestRelayInfoGetFinalRequestRelayFormatFallsBackToRelayFormat(t *testing.T)
 func TestRelayInfoGetFinalRequestRelayFormatNilReceiver(t *testing.T) {
 	var info *RelayInfo
 	require.Equal(t, types.RelayFormat(""), info.GetFinalRequestRelayFormat())
+}
+
+func TestInitialReasoningEffortFromRequests(t *testing.T) {
+	require.Equal(t, "medium", initialReasoningEffort(&dto.GeneralOpenAIRequest{
+		ReasoningEffort: "medium",
+	}))
+	require.Equal(t, "high", initialReasoningEffort(&dto.OpenAIResponsesRequest{
+		Reasoning: &dto.Reasoning{Effort: "high"},
+	}))
+	require.Equal(t, "low", initialReasoningEffort(&dto.ClaudeRequest{
+		OutputConfig: []byte(`{"effort":"low"}`),
+	}))
+	require.Empty(t, initialReasoningEffort(nil))
 }

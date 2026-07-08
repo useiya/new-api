@@ -112,6 +112,11 @@ export type DataTableToolbarProps<TData> = {
    */
   searchLoading?: boolean
   /**
+   * Render the explicit Search button before Reset in form-mode workflows.
+   * Defaults to the previous Reset / Search order.
+   */
+  searchButtonFirst?: boolean
+  /**
    * Hide the View Options (column visibility) dropdown.
    */
   hideViewOptions?: boolean
@@ -197,6 +202,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
 
   React.useEffect(() => {
     if (
+      hasSearch ||
       searchDebounceMs <= 0 ||
       isSearchComposing ||
       debouncedSearchValue !== searchValue
@@ -208,12 +214,15 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
   }, [
     commitSearchValue,
     debouncedSearchValue,
+    hasSearch,
     isSearchComposing,
     searchDebounceMs,
     searchValue,
   ])
 
   const queueSearchValue = (value: string) => {
+    if (hasSearch) return
+
     if (searchDebounceMs <= 0) {
       commitSearchValue(value)
     }
@@ -302,12 +311,28 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
     )
   }
 
+  const handleSearchClick = () => {
+    commitSearchValue(searchValue)
+    props.onSearch?.()
+  }
+
   const searchButton = hasSearch ? (
-    <Button onClick={props.onSearch} disabled={props.searchLoading}>
+    <Button onClick={handleSearchClick} disabled={props.searchLoading}>
       {props.searchLoading && <Loader2 className='animate-spin' />}
       {t('Search')}
     </Button>
   ) : null
+  const searchAndResetActions = props.searchButtonFirst ? (
+    <>
+      {searchButton}
+      {resetButton}
+    </>
+  ) : (
+    <>
+      {resetButton}
+      {searchButton}
+    </>
+  )
 
   const viewOptionsNode = !props.hideViewOptions ? (
     <DataTableViewOptions table={props.table} />
@@ -361,8 +386,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
           {props.leftActions}
           <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
             {props.preActions}
-            {resetButton}
-            {searchButton}
+            {searchAndResetActions}
             {viewToggleNode}
             {viewOptionsNode}
           </div>
@@ -385,8 +409,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
 
       <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
         {props.preActions}
-        {resetButton}
-        {searchButton}
+        {searchAndResetActions}
         {viewToggleNode}
         {viewOptionsNode}
         {expandToggle}

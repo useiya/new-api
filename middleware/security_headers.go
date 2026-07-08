@@ -1,17 +1,37 @@
 package middleware
 
 import (
+	"strings"
+
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 )
 
 // SecurityHeaders 添加安全响应头
 func SecurityHeaders() gin.HandlerFunc {
+	enabled := common.GetEnvOrDefaultBool("SECURITY_HEADERS_ENABLE", true)
 	isProduction := common.IsProductionLike()
+	xFrameOptions := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_X_FRAME_OPTIONS", "DENY"))
+	cspEnabled := common.GetEnvOrDefaultBool("SECURITY_CSP_ENABLE", true)
+	cspDefaultSrc := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_DEFAULT_SRC", "'self'"))
+	cspScriptSrc := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_SCRIPT_SRC", "'self' 'unsafe-inline' 'unsafe-eval' https:"))
+	cspStyleSrc := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_STYLE_SRC", "'self' 'unsafe-inline'"))
+	cspImgSrc := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_IMG_SRC", "'self' data: https:"))
+	cspFontSrc := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_FONT_SRC", "'self' data:"))
+	cspConnectSrc := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_CONNECT_SRC", "'self' https: wss:"))
+	cspFrameAncestors := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_CSP_FRAME_ANCESTORS", "'none'"))
+	permissionsPolicy := strings.TrimSpace(common.GetEnvOrDefaultString("SECURITY_PERMISSIONS_POLICY", "geolocation=(), microphone=(), camera=()"))
 
 	return func(c *gin.Context) {
+		if !enabled {
+			c.Next()
+			return
+		}
+
 		// 防止点击劫持（Clickjacking）
-		c.Header("X-Frame-Options", "DENY")
+		if xFrameOptions != "" {
+			c.Header("X-Frame-Options", xFrameOptions)
+		}
 
 		// 防止 MIME 类型嗅探
 		c.Header("X-Content-Type-Options", "nosniff")
@@ -25,18 +45,18 @@ func SecurityHeaders() gin.HandlerFunc {
 			c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 
-		// Content Security Policy (CSP)
-		// 根据实际需求调整，这里使用相对宽松的策略
-		// 如果前端和后端分离，需要允许前端域名
-		csp := "default-src 'self'; " +
-			"script-src 'self' 'unsafe-inline' 'unsafe-eval'; " + // 允许内联脚本（根据需求调整）
-			"style-src 'self' 'unsafe-inline'; " + // 允许内联样式
-			"img-src 'self' data: https:; " + // 允许外部图片
-			"font-src 'self' data:; " +
-			"connect-src 'self'; " +
-			"frame-ancestors 'none'" // 等同于 X-Frame-Options: DENY
-
-		c.Header("Content-Security-Policy", csp)
+		if cspEnabled {
+			csp := []string{
+				"default-src " + cspDefaultSrc,
+				"script-src " + cspScriptSrc,
+				"style-src " + cspStyleSrc,
+				"img-src " + cspImgSrc,
+				"font-src " + cspFontSrc,
+				"connect-src " + cspConnectSrc,
+				"frame-ancestors " + cspFrameAncestors,
+			}
+			c.Header("Content-Security-Policy", strings.Join(csp, "; "))
+		}
 
 		// Referrer 策略（隐私保护）
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -48,7 +68,9 @@ func SecurityHeaders() gin.HandlerFunc {
 		}
 
 		// Permissions Policy（权限策略，限制浏览器功能）
-		c.Header("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		if permissionsPolicy != "" {
+			c.Header("Permissions-Policy", permissionsPolicy)
+		}
 
 		c.Next()
 	}

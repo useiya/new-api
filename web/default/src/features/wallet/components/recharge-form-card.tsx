@@ -539,7 +539,7 @@ export function RechargeFormCard({
               <button
                 type='button'
                 onClick={handleOpenTopupLink}
-                className='text-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline'
+                className='inline-flex items-center gap-1 font-semibold text-[#0874fa] underline-offset-4 hover:underline'
               >
                 {t('Get one here')}
                 <ExternalLink className='h-3 w-3' />

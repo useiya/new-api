@@ -498,6 +498,7 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 			//promptTokens: common.GetContextKeyInt(c, constant.ContextKeyPromptTokens),
 			estimatePromptTokens: common.GetContextKeyInt(c, constant.ContextKeyEstimatedTokens),
 		},
+		ReasoningEffort: initialReasoningEffort(request),
 	}
 
 	if info.RelayMode == relayconstant.RelayModeUnknown {
@@ -516,6 +517,22 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 	}
 
 	return info
+}
+
+func initialReasoningEffort(request dto.Request) string {
+	switch req := request.(type) {
+	case *dto.GeneralOpenAIRequest:
+		return req.ReasoningEffort
+	case *dto.OpenAIResponsesRequest:
+		if req.Reasoning == nil {
+			return ""
+		}
+		return req.Reasoning.Effort
+	case *dto.ClaudeRequest:
+		return req.GetEfforts()
+	default:
+		return ""
+	}
 }
 
 func cloneRequestHeaders(c *gin.Context) map[string]string {

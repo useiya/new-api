@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// LoginRateLimit 登录接口限流：5次/10分钟（基于 IP + Username）
+// LoginRateLimit 登录接口限流（基于 IP + Username）
 func LoginRateLimit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		username := ""
@@ -42,7 +42,8 @@ func LoginRateLimit() gin.HandlerFunc {
 		key := fmt.Sprintf("login:%s:%s", ip, username)
 
 		// 检查限流
-		if !checkRateLimit(key, 5, 10*time.Minute) {
+		window := time.Duration(common.LoginRateLimitDuration) * time.Second
+		if !checkRateLimit(key, common.LoginRateLimitNum, window) {
 			c.JSON(http.StatusTooManyRequests, gin.H{
 				"success": false,
 				"message": "Too many login attempts. Please try again later.",
@@ -55,13 +56,14 @@ func LoginRateLimit() gin.HandlerFunc {
 	}
 }
 
-// RegisterRateLimit 注册接口限流：3次/小时（基于 IP）
+// RegisterRateLimit 注册接口限流（基于 IP）
 func RegisterRateLimit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ip := GetClientIP(c)
 		key := fmt.Sprintf("register:%s", ip)
 
-		if !checkRateLimit(key, 3, time.Hour) {
+		window := time.Duration(common.RegisterRateLimitDuration) * time.Second
+		if !checkRateLimit(key, common.RegisterRateLimitNum, window) {
 			c.JSON(http.StatusTooManyRequests, gin.H{
 				"success": false,
 				"message": "Too many registration attempts. Please try again later.",
@@ -74,7 +76,7 @@ func RegisterRateLimit() gin.HandlerFunc {
 	}
 }
 
-// PasswordResetRateLimit 找回密码限流：3次/小时（基于 Email + IP）
+// PasswordResetRateLimit 找回密码限流（基于 Email + IP）
 func PasswordResetRateLimit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		email := ""
@@ -101,7 +103,8 @@ func PasswordResetRateLimit() gin.HandlerFunc {
 		ip := GetClientIP(c)
 		key := fmt.Sprintf("reset:%s:%s", ip, email)
 
-		if !checkRateLimit(key, 3, time.Hour) {
+		window := time.Duration(common.PasswordResetRateLimitDuration) * time.Second
+		if !checkRateLimit(key, common.PasswordResetRateLimitNum, window) {
 			c.JSON(http.StatusTooManyRequests, gin.H{
 				"success": false,
 				"message": "Too many password reset attempts. Please try again later.",
@@ -170,6 +173,10 @@ func AdminOperationRateLimit() gin.HandlerFunc {
 // checkRateLimit 检查是否超过限流
 // 使用简单的内存计数器（生产环境应使用 Redis）
 func checkRateLimit(key string, limit int, window time.Duration) bool {
+	if limit <= 0 || window <= 0 {
+		return true
+	}
+
 	// 如果启用了 Redis，使用 Redis 计数器
 	if common.RedisEnabled {
 		return checkRateLimitRedis(key, limit, window)
